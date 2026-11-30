@@ -48,10 +48,21 @@ mean "no card" for that ticker — the technical alert is sent as before.
                          generate one from Yahoo Account Security ->
                          "Generate app password")
   ALERT_RECIPIENT     - where to send the alert (can be the same as GMAIL_USER)
+  CLAUDE_CODE_OAUTH_TOKEN - Claude Pro token from `claude setup-token` (Claude section)
+
+── CLAUDE + REGIME (Nov 2026) ───────────────────────────────────────────────
+Top of the mail: one market-regime line (regime_detector, breadth off).
+End of the mail: Claude's commentary (claude_review.py, prompt in
+prompts/claude_prompt_v1.md). On the run named in LOG_RUNS (env ALERT_RUN,
+set by the workflow) every mega-cap verdict is appended to
+logs/claude_log.jsonl and committed back to the repo. Like the cards, both
+are INFORMATION: any failure -> the mail goes out without them.
 
 Usage:
     python mega_cap_alert.py
     ALERT_DRY_RUN=1 python mega_cap_alert.py     # print the email instead of sending it
+    ALERT_NO_CLAUDE=1 ...                        # skip the Claude section (faster tests)
+    ALERT_RUN=close ...                          # also write the verdict log (as the close run does)
 """
 
 import os
@@ -59,7 +70,7 @@ import sys
 import time
 import smtplib
 from email.mime.text import MIMEText
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pandas as pd     # used by _diagnose_exclusion (was missing: NameError on a rare path)
 
@@ -67,6 +78,7 @@ from ticker_provider import get_tickers
 from sector_lookup import get_sectors_and_caps
 from data_engine import download_sp500_data
 import scorer_mr
+import claude_review
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG — edit this
@@ -78,7 +90,10 @@ WATCHLIST              = ["BABA", "V","UNH","GOOG","AMZN","NFLX","EBAY","AVGO","
 UNIVERSE               = "sp500"
 DATA_FOLDER            = "data"
 FUNDAMENTALS           = True     # <-- False turns the fundamentals cards off
-FUNDAMENTALS_BUDGET_S  = 480      # stop analysing after 8 min (job timeout is 20)
+FUNDAMENTALS_BUDGET_S  = 480      # stop analysing after 8 min (job timeout is 25)
+REGIME_LINE            = True     # <-- market regime line at the top of the mail
+CLAUDE_COMMENTARY      = True     # <-- Claude section at the end (see claude_review.py)
+LOG_RUNS               = ["close"]  # which runs write logs/claude_log.jsonl (ALERT_RUN env var)
 # ─────────────────────────────────────────────────────────────────────────────
 
 
@@ -233,6 +248,38 @@ def get_fundamentals_cards(tickers: list[str]) -> dict:
     return out
 
 
+def get_regime() -> tuple[list[str], dict]:
+    """
+    Regime line for the top of the mail + the same numbers as a dict for the log.
+    Breadth is OFF (universe_data=None): this script only downloads the
+    mega-cap tiers, and "% above SMA200" of ~50 giants is not market breadth.
+    Composite = VIX + slope + dispersion (max 3.5 instead of 4.0).
+    Never raises: any problem -> one "μη διαθέσιμο" line.
+    """
+    if not REGIME_LINE:
+        return [], {}
+    try:
+        from regime_detector import RegimeDetector
+        now = datetime.now()
+        rd = RegimeDetector().load(
+            start=(now - timedelta(days=450)).strftime("%Y-%m-%d"),  # SMA200 + slope need ~220 trading days
+            end=(now + timedelta(days=1)).strftime("%Y-%m-%d"),      # yfinance's end is exclusive
+            universe_data=None,
+        )
+        c = rd.get_components().iloc[-1]
+        info = {k: c.get(k) for k in ("regime", "raw_regime", "vix", "slope", "dispersion")}
+        emoji = {"bull": "🟢", "neutral": "🟡", "bear": "🔴"}.get(info["regime"], "⚪")
+        lines = [f"Regime: {emoji} {info['regime']}  (VIX {info['vix']} · "
+                 f"SMA200 slope {info['slope']}% · Dispersion RSP-SPY {info['dispersion']}%)"]
+        if info["raw_regime"] != info["regime"]:
+            lines.append(f"⏳ σήμα αλλαγής → {info['raw_regime']} (δεν επιβεβαιώθηκε ακόμα)")
+        print(f"   [Regime] {info}")
+        return lines + [""], info
+    except Exception as e:
+        print(f"   [Regime] ⚠️ {type(e).__name__}: {e}")
+        return [f"Regime: μη διαθέσιμο ({type(e).__name__})", ""], {}
+
+
 def main():
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
     print(f"🔍 Alert check — {now_str}")
@@ -246,7 +293,9 @@ def main():
 
     cards = get_fundamentals_cards([s["ticker"] for s in mega_scored] +
                                    [s["ticker"] for s in watchlist_scored])
-    send_email(mega_scored, watchlist_scored, watchlist_missing, now_str, cards)
+    regime_lines, regime_info = get_regime()
+    send_email(mega_scored, watchlist_scored, watchlist_missing, now_str, cards,
+               regime_lines=regime_lines, regime_info=regime_info)
 
 
 def _format_ticker_block(s: dict) -> list[str]:
@@ -283,6 +332,8 @@ def send_email(
     watchlist_missing:  list[tuple[str, str]],
     now_str:            str,
     cards:              dict | None = None,
+    regime_lines:       list[str] | None = None,
+    regime_info:        dict | None = None,
 ) -> None:
     cards = cards or {}
     try:
@@ -306,7 +357,7 @@ def send_email(
         except Exception:
             return []
 
-    lines = [f"Daily Alert — {now_str}", ""]
+    lines = [f"Daily Alert — {now_str}"] + (regime_lines or [""])
 
     lines.append("═" * 50)
     lines.append(f"MEGA-CAP ALERTS (score >= {ALERT_SCORE_THRESHOLD}, tiers {ALERT_CAP_TIERS})")
@@ -331,6 +382,19 @@ def send_email(
             for ticker, reason in watchlist_missing:
                 lines.append(f"  {ticker}: {reason}")
             lines.append("")
+
+    # ── Claude: reads the mail as written so far, comments, gives verdicts ──
+    if CLAUDE_COMMENTARY:
+        claude_lines, verdicts = claude_review.review(
+            "\n".join(lines), legend() if (cards and legend) else None)
+        lines.extend(claude_lines)
+        run_tag = os.environ.get("ALERT_RUN", "manual")
+        if run_tag in LOG_RUNS and mega_scored and claude_lines:
+            try:
+                claude_review.append_log(verdicts, mega_scored, regime_info or {},
+                                         cards, run_tag)
+            except Exception as e:      # a log problem must never stop the mail
+                print(f"   [Claude] ⚠️ log failed: {type(e).__name__}: {e}")
 
     if cards and legend:
         lines.append("─" * 50)
