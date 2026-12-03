@@ -44,7 +44,7 @@ jobs:
       # The tag below is updated by: shared data layer/update_pins.sh saa vX.Y.Z
       - name: Install fundamentals package (optional)
         continue-on-error: true
-        run: pip install --no-deps "single-asset-analyzer @ git+https://github.com/GkolfosGeorge/single-asset-analyzer.git@v0.1.9"
+        run: pip install --no-deps "single-asset-analyzer @ git+https://github.com/GkolfosGeorge/single-asset-analyzer.git@v0.1.10"
 
       # Claude Code CLI for the commentary. continue-on-error: if the install
       # fails, the mail still goes out, just without the Claude section.
