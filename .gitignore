@@ -15,3 +15,5 @@ __pycache__/
 ~$*.doc
 ~$*.docx
 MR_Scanner_Roadmap.md
+data_local/
+experiments/output/
