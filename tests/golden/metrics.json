@@ -1,0 +1,91 @@
+{
+  "metrics": {
+    "total_return": 250.65,
+    "annual_return": 8.99,
+    "n_trades": 688,
+    "win_rate": 37.5,
+    "avg_win": 10.06,
+    "avg_loss": -3.75,
+    "profit_factor": 1.61,
+    "max_drawdown": -22.75,
+    "sharpe_ratio": 0.5,
+    "sortino_ratio": 1.03,
+    "calmar_ratio": 0.4,
+    "expectancy_pct": 1.43,
+    "expectancy_abs": 38.84,
+    "final_capital": 35064.73,
+    "total_transaction_costs": 1658.12
+  },
+  "tolerance_check": [
+    {
+      "metric": "annual_return_pct",
+      "expected": 9.14,
+      "got": 8.99,
+      "diff": -0.15,
+      "tolerance": 1.0,
+      "ok": true
+    },
+    {
+      "metric": "sharpe",
+      "expected": 0.49,
+      "got": 0.5,
+      "diff": 0.01,
+      "tolerance": 0.05,
+      "ok": true
+    },
+    {
+      "metric": "max_drawdown_pct",
+      "expected": -22.75,
+      "got": -22.75,
+      "diff": 0.0,
+      "tolerance": 1.5,
+      "ok": true
+    },
+    {
+      "metric": "n_trades",
+      "expected": 693,
+      "got": 688.0,
+      "diff": -5.0,
+      "tolerance": 20.79,
+      "ok": true
+    }
+  ],
+  "by_exit_reason": {
+    "stop_trail": {
+      "count": 301,
+      "mean_pnl_pct": 1.59,
+      "median_pnl_pct": -0.04,
+      "share_of_total_pnl_pct": 53.2
+    },
+    "stop_breakeven": {
+      "count": 180,
+      "mean_pnl_pct": -3.37,
+      "median_pnl_pct": -2.46,
+      "share_of_total_pnl_pct": -88.0
+    },
+    "stop_guard": {
+      "count": 90,
+      "mean_pnl_pct": -8.94,
+      "median_pnl_pct": -7.97,
+      "share_of_total_pnl_pct": -124.6
+    },
+    "target_2": {
+      "count": 72,
+      "mean_pnl_pct": 21.56,
+      "median_pnl_pct": 17.32,
+      "share_of_total_pnl_pct": 210.3
+    },
+    "score_deterioration": {
+      "count": 40,
+      "mean_pnl_pct": 9.19,
+      "median_pnl_pct": 6.33,
+      "share_of_total_pnl_pct": 50.2
+    },
+    "end_of_backtest": {
+      "count": 5,
+      "mean_pnl_pct": -0.87,
+      "median_pnl_pct": 1.0,
+      "share_of_total_pnl_pct": -1.2
+    }
+  }
+}

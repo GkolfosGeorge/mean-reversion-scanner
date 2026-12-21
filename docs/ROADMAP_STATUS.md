@@ -1,0 +1,16 @@
+# Κατάσταση (ενημέρωση: 2026-12-21)
+
+| Φάση | Κατάσταση |
+|---|---|
+| 0 Δίχτυ ασφαλείας | έτοιμη στο `phase-0-safety-net`, περιμένει merge |
+| 2 Email v2 + scan log | επόμενη |
+| 1 Walk-forward | μετά τη 2· **πρώτα** αποφάσεις για ATR re-score και daily equity (αναφορά Φ0) |
+| 3 Insider | τοπικό archive μόνο από 2023-08: θέλει backfill/έλεγχο βάσης |
+| 4a / 5a / 6 | εκκρεμούν |
+| 4b / 5b | όχι πριν 2027-02-01 / 2027-06-01 |
+
+**Golden baseline:** +8.99% annual · Sharpe 0.50 · MaxDD −22.75% · 688 trades (snapshot 20261221).
+
+**Tests:** `python -m pytest -q` (με το anaconda Python). Γρήγορα μόνο: `-m "not slow"`.
+
+`FORWARD_START`: δεν έχει οριστεί.

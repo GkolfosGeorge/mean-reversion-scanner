@@ -1,0 +1,32 @@
+{
+  "date": "2026-12-21",
+  "git_commit": "8179e60c5f3ae3b52e89690acac4655386443874",
+  "python": "3.13.9",
+  "pandas": "3.0.5",
+  "numpy": "2.5.2",
+  "snapshot": {
+    "created": "2026-12-21",
+    "stamp": "20261221",
+    "data": {
+      "file": "data_20261221.parquet",
+      "sha256": "333c4cf54fa5390b7e06675e7ac164793f07f01ac532bf1009bc9876434df617",
+      "shape": [
+        16314,
+        4059
+      ],
+      "first_date": "1962-01-02",
+      "last_date": "2026-10-26",
+      "n_tickers": 652
+    },
+    "membership": {
+      "file": "membership_20261221.parquet",
+      "sha256": "dd6a14f7432780fbe47acccb50fedbb5c5f8da6c4931a11257c4af305d411fb7",
+      "shape": [
+        1258,
+        3
+      ],
+      "first_date_added": "1996-01-02",
+      "last_date_added": "2026-06-29"
+    }
+  }
+}
