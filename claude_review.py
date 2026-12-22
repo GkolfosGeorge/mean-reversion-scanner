@@ -15,7 +15,7 @@ What it does, in three steps:
   3. append_log()        one JSON line per mega-cap ticker in
                          logs/claude_log.jsonl: Claude's verdict + the numbers
                          of that moment (price, stop, T2, score, regime,
-                         fundamentals). A weekly script will later fill in
+                         fundamentals, raw shadow context). A weekly script will later fill in
                          what happened next (5/10/20-day returns).
 
 It is INFORMATION, not a filter: scores are never changed, and any failure
@@ -35,10 +35,12 @@ import subprocess
 from datetime import datetime
 from pathlib import Path
 
+from experiments.shadow.mail import context_fields
+
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG
 # ─────────────────────────────────────────────────────────────────────────────
-PROMPT_VERSION    = "v1"      # bump when the prompt changes -> results stay separable in the log
+PROMPT_VERSION    = "v2"      # bump when the prompt changes -> results stay separable in the log
 CLAUDE_TIMEOUT_S  = 300       # hard stop for the whole Claude call (WebSearch included)
 ALLOWED_TOOLS     = "WebSearch"   # WebFetch was not granted in -p mode (known permission issue) — revisit later
 LOG_PATH          = Path("logs") / "claude_log.jsonl"
@@ -155,7 +157,8 @@ def _card_fields(snap) -> dict:
 
 
 def append_log(verdicts: list[dict] | None, mega_scored: list[dict],
-               regime: dict, cards: dict, run_tag: str) -> int:
+               regime: dict, cards: dict, run_tag: str,
+               context: dict | None = None) -> int:
     """One line per mega-cap ticker. Tickers Claude gave no verdict for are
     logged too (verdict MISSING / PARSE_ERROR) so gaps stay visible.
     Returns the number of lines written."""
@@ -191,6 +194,7 @@ def append_log(verdicts: list[dict] | None, mega_scored: list[dict],
                 **{f"regime_{k}": regime.get(k) for k in
                    ("regime", "raw_regime", "vix", "slope", "dispersion")},
                 **_card_fields(cards.get(s["ticker"])),
+                **context_fields((context or {}).get(s["ticker"])),
             }
             f.write(json.dumps(rec, ensure_ascii=False, default=str) + "\n")
             n += 1

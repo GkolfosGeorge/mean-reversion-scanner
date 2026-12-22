@@ -58,11 +58,19 @@ set by the workflow) every mega-cap verdict is appended to
 logs/claude_log.jsonl and committed back to the repo. Like the cards, both
 are INFORMATION: any failure -> the mail goes out without them.
 
+── SHADOW LAYER (WORK_PLAN Phase 2, experiments/shadow/) ───────────────────
+Insider / options / news values are RECORDED, never used: they do not enter
+the score, filter anything or change the order. The close run writes
+logs/scans/<bar date>_close.csv.gz (top 60 of the WHOLE S&P 500); every run
+adds a "Shadow" section for at most 10 tickers of the mail.
+  FINNHUB_API_KEY     - headlines (without it the news fields are N/A)
+
 Usage:
     python mega_cap_alert.py
-    ALERT_DRY_RUN=1 python mega_cap_alert.py     # print the email instead of sending it
+    python mega_cap_alert.py --dry-run           # print the email; send nothing, write no log
+    ALERT_DRY_RUN=1 python mega_cap_alert.py     # same as --dry-run
     ALERT_NO_CLAUDE=1 ...                        # skip the Claude section (faster tests)
-    ALERT_RUN=close ...                          # also write the verdict log (as the close run does)
+    ALERT_RUN=close ...                          # also write the verdict + scan logs (as the close run does)
 """
 
 import os
@@ -79,6 +87,7 @@ from sector_lookup import get_sectors_and_caps
 from data_engine import download_sp500_data
 import scorer_mr
 import claude_review
+from experiments.shadow import collect, mail, scan_log
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG — edit this
@@ -90,11 +99,29 @@ WATCHLIST              = ["BABA", "V","UNH","GOOG","AMZN","NFLX","EBAY","AVGO","
 UNIVERSE               = "sp500"
 DATA_FOLDER            = "data"
 FUNDAMENTALS           = True     # <-- False turns the fundamentals cards off
-FUNDAMENTALS_BUDGET_S  = 480      # stop analysing after 8 min (job timeout is 25)
+FUNDAMENTALS_BUDGET_S  = 480      # stop analysing after 8 min (job timeout is 40)
 REGIME_LINE            = True     # <-- market regime line at the top of the mail
 CLAUDE_COMMENTARY      = True     # <-- Claude section at the end (see claude_review.py)
-LOG_RUNS               = ["close"]  # which runs write logs/claude_log.jsonl (ALERT_RUN env var)
+LOG_RUNS               = ["close"]  # which runs write logs/claude_log.jsonl + logs/scans/ (ALERT_RUN env var)
+SHADOW                 = True     # <-- shadow layer: scan log + context section
+SHADOW_BUDGET_S        = 420      # max time for the scan-log shadow fetches
+SHADOW_MAIL_BUDGET_S   = 150      # max time for the fetches the mail waits for
+SCRIPT_BUDGET_S        = 1800     # scan-log fetches stop here (job timeout is 40 min)
+SHADOW_MAIL_TICKERS    = 10       # context in the mail for at most this many tickers
 # ─────────────────────────────────────────────────────────────────────────────
+
+
+_CLOSES: dict = {}                  # {ticker: Close series} of the data already downloaded
+_STARTED = time.time()
+
+
+def _dry_run() -> bool:
+    return "--dry-run" in sys.argv[1:] or bool(os.environ.get("ALERT_DRY_RUN"))
+
+
+def _keep_closes(data, scored: list[dict]) -> None:
+    for s in scored:
+        _CLOSES[s["ticker"]] = data[s["ticker"]]["Close"].dropna()
 
 
 def _in_target_tiers(market_cap: float, tiers: list[int]) -> bool:
@@ -153,6 +180,7 @@ def get_mega_cap_alerts() -> list[dict]:
         verbose        = False,
     )
     print(f"   [Mega-cap] {len(scored)} ticker(s) scored >= {ALERT_SCORE_THRESHOLD}")
+    _keep_closes(data, scored)
     return scored
 
 
@@ -209,6 +237,7 @@ def get_watchlist_scores() -> tuple[list[dict], list[tuple[str, str]]]:
         min_avg_volume = 0,           # disable volume hard filter
         verbose        = False,
     )
+    _keep_closes(data, scored)
     scored_tickers = {s["ticker"] for s in scored}
     missing = [(t, _diagnose_exclusion(t, data)) for t in WATCHLIST if t not in scored_tickers]
     print(f"   [Watchlist] {len(scored)}/{len(WATCHLIST)} tickers scored"
@@ -280,6 +309,70 @@ def get_regime() -> tuple[list[str], dict]:
         return [f"Regime: μη διαθέσιμο ({type(e).__name__})", ""], {}
 
 
+def _scan_universe() -> tuple[list[dict], str]:
+    """Top 60 of the whole S&P 500 and the date of the last price bar."""
+    data = download_sp500_data(
+        get_tickers(UNIVERSE), folder_path=DATA_FOLDER, universe_name=f"scanlog_{UNIVERSE}",
+    )
+    scored = scan_log.top_of_scan(data)
+    _keep_closes(data, scored)
+    return scored, data.index.max().strftime("%Y-%m-%d")
+
+
+def _collect(tickers: list[str], asof: str | None, budget_s: float) -> tuple[dict, dict]:
+    """Shadow values for `tickers`; never raises."""
+    try:
+        t0 = time.time()
+        day = datetime.strptime(asof, "%Y-%m-%d").date() if asof else datetime.now().date()
+        shadow, headlines = collect.collect(
+            tickers, _CLOSES, day, scan_log.INSIDER_CACHE_DIR,
+            budget_s=budget_s, save=not _dry_run(),
+        )
+        failed = sum(1 for r in shadow.values() if r["shadow_errors"])
+        print(f"   [Shadow] {len(shadow)} ticker(s) in {time.time() - t0:.0f}s, {failed} with errors")
+        return shadow, headlines
+    except Exception as e:
+        print(f"   [Shadow] ⚠️ {type(e).__name__}: {e}")
+        return {}, {}
+
+
+def get_shadow(mega_scored: list[dict], watchlist_scored: list[dict]) -> tuple[list[str], dict, dict]:
+    """Context for the mail: (tickers, {ticker: values}, {ticker: headlines})."""
+    if not SHADOW:
+        return [], {}, {}
+    by_score = lambda rows: [s["ticker"] for s in sorted(rows, key=lambda x: -x["composite_score"])]
+    in_mail = list(dict.fromkeys(by_score(mega_scored) + by_score(watchlist_scored)))
+    in_mail = in_mail[:SHADOW_MAIL_TICKERS]
+    values, headlines = _collect(in_mail, None, SHADOW_MAIL_BUDGET_S)
+    return (in_mail if values else []), values, headlines
+
+
+def write_scan_log(fetched: dict, run_tag: str) -> None:
+    """
+    Top 60 of the S&P 500 -> logs/scans/. Runs AFTER the mail, so it can never
+    delay it. `fetched` = shadow values the mail already has (not fetched again).
+    """
+    if not SHADOW or not (run_tag in LOG_RUNS or _dry_run()):
+        return
+    try:
+        scan, bar_date = _scan_universe()
+        symbols = [s["ticker"] for s in scan]
+        left = SCRIPT_BUDGET_S - (time.time() - _STARTED)
+        shadow, _ = _collect([t for t in symbols if t not in fetched], bar_date,
+                             max(0, min(SHADOW_BUDGET_S, left)))
+        # same cache file as the mega-cap section: already looked up today
+        sectors, caps = get_sectors_and_caps(symbols, folder_path=DATA_FOLDER, universe_name=UNIVERSE)
+        table = scan_log.build_table(scan, sectors, caps, {**shadow, **fetched})
+        if _dry_run():
+            print(f"   [Shadow] dry run: scan log NOT written ({len(table)} rows, "
+                  f"{len(table.columns)} columns, bar date {bar_date})")
+        else:
+            path = scan_log.write_scan(table, bar_date)
+            print(f"   [Shadow] scan log -> {path or 'already written for ' + bar_date}")
+    except Exception as e:
+        print(f"   [Shadow] ⚠️ scan log failed: {type(e).__name__}: {e}")
+
+
 def main():
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M")
     print(f"🔍 Alert check — {now_str}")
@@ -287,15 +380,22 @@ def main():
     mega_scored = get_mega_cap_alerts()
     watchlist_scored, watchlist_missing = get_watchlist_scores()
 
+    run_tag = os.environ.get("ALERT_RUN", "manual")
+
     if not mega_scored and not watchlist_scored:
         print("   Nothing to report — no email sent.")
+        write_scan_log({}, run_tag)
         return
 
-    cards = get_fundamentals_cards([s["ticker"] for s in mega_scored] +
-                                   [s["ticker"] for s in watchlist_scored])
-    regime_lines, regime_info = get_regime()
-    send_email(mega_scored, watchlist_scored, watchlist_missing, now_str, cards,
-               regime_lines=regime_lines, regime_info=regime_info)
+    shadow = get_shadow(mega_scored, watchlist_scored)
+    try:
+        cards = get_fundamentals_cards([s["ticker"] for s in mega_scored] +
+                                       [s["ticker"] for s in watchlist_scored])
+        regime_lines, regime_info = get_regime()
+        send_email(mega_scored, watchlist_scored, watchlist_missing, now_str, cards,
+                   regime_lines=regime_lines, regime_info=regime_info, shadow=shadow)
+    finally:
+        write_scan_log(shadow[1], run_tag)
 
 
 def _format_ticker_block(s: dict) -> list[str]:
@@ -334,8 +434,10 @@ def send_email(
     cards:              dict | None = None,
     regime_lines:       list[str] | None = None,
     regime_info:        dict | None = None,
+    shadow:             tuple[list[str], dict, dict] | None = None,
 ) -> None:
     cards = cards or {}
+    shadow_tickers, shadow_values, headlines = shadow or ([], {}, {})
     try:
         from valuation.quick import format_card, format_line, legend
     except Exception:
@@ -383,16 +485,22 @@ def send_email(
                 lines.append(f"  {ticker}: {reason}")
             lines.append("")
 
+    # ── Shadow: its own section, observation only ──
+    try:
+        lines.extend(mail.section(shadow_tickers, shadow_values, headlines))
+    except Exception as e:
+        print(f"   [Shadow] ⚠️ mail section failed: {type(e).__name__}: {e}")
+
     # ── Claude: reads the mail as written so far, comments, gives verdicts ──
     if CLAUDE_COMMENTARY:
         claude_lines, verdicts = claude_review.review(
             "\n".join(lines), legend() if (cards and legend) else None)
         lines.extend(claude_lines)
         run_tag = os.environ.get("ALERT_RUN", "manual")
-        if run_tag in LOG_RUNS and mega_scored and claude_lines:
+        if run_tag in LOG_RUNS and mega_scored and claude_lines and not _dry_run():
             try:
                 claude_review.append_log(verdicts, mega_scored, regime_info or {},
-                                         cards, run_tag)
+                                         cards, run_tag, context=shadow_values)
             except Exception as e:      # a log problem must never stop the mail
                 print(f"   [Claude] ⚠️ log failed: {type(e).__name__}: {e}")
 
@@ -405,9 +513,9 @@ def send_email(
 
     body = "\n".join(lines)
 
-    if os.environ.get("ALERT_DRY_RUN"):
+    if _dry_run():
         print("\n" + "=" * 70 + "\n" + body + "\n" + "=" * 70)
-        print("   (ALERT_DRY_RUN set — email NOT sent)")
+        print("   (dry run — email NOT sent)")
         return
 
     gmail_user  = os.environ["GMAIL_USER"]
