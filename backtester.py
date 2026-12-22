@@ -237,12 +237,18 @@ def _compute_mr_score_at_date(
     }
 
 
+EXIT_VARIANTS = ("baseline", "A_no_breakeven", "B_time_exit")
+
+
 def _check_exit_daily(
     pos:                    dict,
     period_data:            pd.DataFrame,
     max_hold_days:  int,
     atr_trail_mult:         float = 2.5,
     realistic_stop_fills:   bool  = False,
+    exit_variant:           str   = "baseline",
+    time_exit_days:         int   = 40,
+    full_index:             "pd.DatetimeIndex | None" = None,
 ) -> tuple[str | None, float | None, pd.Timestamp | None]:
     """
     3-phase stop logic — eliminates premature stops:
@@ -270,6 +276,8 @@ def _check_exit_daily(
 
     Returns (exit_reason, exit_price, exit_date) or (None, None, None).
     """
+    if exit_variant not in EXIT_VARIANTS:
+        raise ValueError(f"exit_variant must be one of {EXIT_VARIANTS}, got {exit_variant!r}")
     entry_price   = pos["entry_price"]
     atr_at_entry  = pos.get("atr_at_entry") or (entry_price * 0.02)  # fallback 2%
     entry_date    = pos["entry_date"]
@@ -297,7 +305,23 @@ def _check_exit_daily(
         trail_stop = peak_price - atr_trail_mult * atr_at_entry
         profit_trigger_price = entry_price + trail_trigger * atr_at_entry
 
-        if days_held < guard_days:
+        if exit_variant == "A_no_breakeven":
+            # Phase 1 opt-in variant A: no breakeven phase, trailing without the
+            # max(., entry) floor. / Χωρίς breakeven, trailing χωρίς floor στην είσοδο.
+            if days_held < guard_days:
+                current_stop = hard_floor
+                stop_phase   = "guard"
+            elif peak_price >= profit_trigger_price:
+                current_stop = max(hard_floor, trail_stop)
+                stop_phase   = "trail"
+            else:
+                current_stop = hard_floor
+                stop_phase   = "floor"
+        elif exit_variant == "B_time_exit":
+            # Phase 1 opt-in variant B: catastrophe stop only + time exit below.
+            current_stop = hard_floor
+            stop_phase   = "floor"
+        elif days_held < guard_days:
             # Phase 1: hard floor only
             current_stop = hard_floor
             stop_phase   = "guard"
@@ -324,6 +348,15 @@ def _check_exit_daily(
         # ── Hit target ────────────────────────────────────────────────────────
         if high_today >= pos["target_2"]:
             return "target_2", pos["target_2"], day
+
+        # ── Time exit (variant B only) ────────────────────────────────────────
+        # trading_days_held = rows of the ticker's FULL index after the entry day
+        # up to and including today (correct across review periods).
+        if exit_variant == "B_time_exit" and full_index is not None:
+            n_entry = full_index.searchsorted(entry_date, side="right")
+            n_today = full_index.searchsorted(day, side="right")
+            if n_today - n_entry >= time_exit_days:
+                return "time_exit", close_today, day
 
         # ── Max hold ─────────────────────────────────────────────────────────
         if days_held >= max_hold_days:
@@ -526,6 +559,12 @@ def run_backtest(
     # quoted -- only ever more realistic/worse). See _check_exit_daily docstring.
     realistic_stop_fills: bool = False,
 
+    # Phase 1 opt-in exit variants (WORK_PLAN 1.1). "baseline" = unchanged
+    # behaviour (byte-identical trades, see tests/test_defaults_unchanged.py).
+    # "A_no_breakeven" | "B_time_exit" (uses time_exit_days trading days).
+    exit_variant:         str   = "baseline",
+    time_exit_days:       int   = 40,
+
     # ── Position sizing methodology (Phase 3.2) ────────────────────────────
     # "fixed_fractional" (default, backward-compatible): allocated =
     #   deployable / top_n, same for every new slot regardless of volatility.
@@ -579,6 +618,9 @@ def run_backtest(
     exit_score_threshold, regime turns bear, or stop/target/max_hold is
     hit; otherwise hold. New positions open only if capital is free.
     """
+    if exit_variant not in EXIT_VARIANTS:
+        raise ValueError(f"exit_variant must be one of {EXIT_VARIANTS}, got {exit_variant!r}")
+
     if end_date is None:
         end_date = data.index[-1].strftime("%Y-%m-%d")
 
@@ -839,6 +881,9 @@ def run_backtest(
                 max_hold_days = pos.get("max_hold_days", cur_max_hold),
                 atr_trail_mult = atr_trail_mult,
                 realistic_stop_fills = realistic_stop_fills,
+                exit_variant = exit_variant,
+                time_exit_days = time_exit_days,
+                full_index = ticker_df.index,
             )
 
             if reason:
