@@ -2,8 +2,8 @@
 
 | Φάση | Κατάσταση |
 |---|---|
-| 0 Δίχτυ ασφαλείας | έτοιμη στο `phase-0-safety-net`, περιμένει merge |
-| 2 Email v2 + scan log | επόμενη |
+| 0 Δίχτυ ασφαλείας | ✅ merged |
+| 2 Email v2 + scan log | έτοιμη στο `phase-2-shadow-scan-log`, περιμένει merge· θέλει secret `FINNHUB_API_KEY` και έλεγχο του πρώτου close run |
 | 1 Walk-forward | μετά τη 2· **πρώτα** αποφάσεις για ATR re-score και daily equity (αναφορά Φ0) |
 | 3 Insider | τοπικό archive μόνο από 2023-08: θέλει backfill/έλεγχο βάσης |
 | 4a / 5a / 6 | εκκρεμούν |
