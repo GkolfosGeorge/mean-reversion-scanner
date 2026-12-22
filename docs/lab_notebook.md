@@ -49,3 +49,53 @@ Script ~10 λεπτά με ζεστά caches, 17.6 στο πρώτο.
 **ΑΠΟΦΑΣΗ.** Έτοιμο για merge. Το score δεν αλλάζει.
 
 **ΕΠΟΜΕΝΟ.** Έλεγχος του πρώτου close run στο GitHub. Μετά Φάση 1.
+
+---
+
+## 2026-12-22 — Φάση 1: walk-forward εισόδου/εξόδου (ΠΡΙΝ από οποιοδήποτε run)
+
+**ΕΡΩΤΗΜΑ.** Όταν η είσοδος και η έξοδος επιλέγονται κάθε χρονιά μόνο από τα
+προηγούμενα 4 χρόνια και κρίνονται στη χρονιά που ακολουθεί, αποδίδει το σύστημα
+(με realistic fills) τουλάχιστον όσο το SPY σε risk-adjusted όρους;
+
+**ΠΑΡΑΜΕΤΡΟΙ.** Ακριβώς όπως στο `WORK_PLAN.md` §1.2 (κλειδωμένο pre-registration):
+48 συνδυασμοί = εξοδοι {baseline · A_no_breakeven (atr_trail_mult 2.5, 3.5) ·
+B_time_exit (20, 40, 60 trading days)} × target_atr_mult {6, 8} × signal_threshold
+{6, 7} × βάρη {P0 κλειδωμένα · P1 rsi .25/bb .10/mr .30/stochrsi .10/williams .10}.
+Ένα full run ο καθένας, 2011-01-01 → 2025-07-31, παγωμένο snapshot
+`data_20261221.parquet` (sha256 `333c4cf5…`), ATR όπως στον σημερινό κώδικα
+(μηνιαίο update). Κάθε run: `baseline_kwargs()` + `assert_single_change` με
+allowed = {exit_variant, time_exit_days, atr_trail_mult, target_atr_mult,
+signal_threshold, scorer_weights}. config_id c01…c48 = σειρά `itertools.product`
+(exit, target, threshold, weights), δηλ. c01 = baseline.
+
+**ΚΡΙΤΗΡΙΟ (αντιγραφή από WORK_PLAN, δεν αλλάζει).** Πάνω στην ενωμένη OOS καμπύλη
+(test 2015…2024 + 2025-01→07, μηνιαία returns) PASS μόνο αν ΟΛΑ:
+1. Sharpe ≥ Sharpe SPY στις ίδιες test χρονιές/ημερομηνίες
+2. MaxDD ≥ −25.0%
+3. Deflated Sharpe ≥ 0.90 (N=48)
+4. ≥ 200 trades με είσοδο σε test χρονιές (από τον επιλεγμένο συνδυασμό κάθε χρονιάς)
+
+**Λεπτομέρειες εφαρμογής που ΜΟΝΟ τώρα γράφονται (ΠΡΙΝ το αποτέλεσμα, δεν αλλάζουν):**
+- Μηνιαίο return = `equity.pct_change()`· ανήκει στο ημερολογιακό έτος της review
+  date στην οποία **τελειώνει**. Training/test έτος Y = returns που τελειώνουν στο Y
+  (άρα το test 2015 περιλαμβάνει την περίοδο Δεκ-2014 → Δεκ-2015).
+- Selection Sharpe = `compute_standard_metrics()['sharpe_ratio']` (στρογγυλεμένο στο 0.01)
+  στην compounded καμπύλη του training. Ισοπαλία: όσοι απέχουν από το max < 0.02
+  → υψηλότερο (λιγότερο αρνητικό) training MaxDD → μικρότερο config_id.
+  Επιλέξιμοι: ≥ 30 trades με entry_date μέσα στο training παράθυρο.
+- Κριτήριο 1: σύγκριση **μη στρογγυλεμένων** Sharpe (ίδιος τύπος: mean/std(ddof=1)·√12),
+  SPY στα ίδια ακριβώς σημεία (κλείσιμο της review date κάθε μηνιαίου returns, plus
+  το προηγούμενο σημείο πριν το πρώτο return).
+- Κριτήριο 4: trades με entry_date μέσα στο test έτος (2025: έως 2025-07-31).
+- DSR: Sharpe σε μηνιαίες μονάδες, V = δειγματική διασπορά (ddof=1) των 48
+  full-period μηνιαίων Sharpe, skew/raw kurtosis και T από την ενωμένη OOS καμπύλη.
+- Η μη-αποφασιστική πληροφορία «2× κόστος» υπολογίζεται **προσεγγιστικά** από τα
+  trades (−0.10pp ανά trade για +5bp slippage ανά πλευρά), χωρίς νέο run.
+- SPY: δεν υπάρχει στο snapshot. Θα παγώσει ξεχωριστά πριν την αξιολόγηση
+  (δεν εξαρτάται από κανένα run και δεν μπορεί να επηρεάσει την επιλογή).
+- Αποτυχημένο run ξανατρέχει το ΙΔΙΟ. Debug run (2019, c01) έγινε μόνο για έλεγχο του
+  pipeline, δεν μετρά.
+
+**ΝΟΥΜΕΡΑ / ΜΗΧΑΝΙΣΜΟΣ / ΑΠΟΦΑΣΗ / ΕΠΟΜΕΝΟ.** (θα συμπληρωθούν μετά τα runs, σε
+επόμενο commit)
