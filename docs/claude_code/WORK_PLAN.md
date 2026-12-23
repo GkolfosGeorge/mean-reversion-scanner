@@ -35,6 +35,21 @@
   transactions (Form 4, Postgres μέσω `trading-shared-data`, υπάρχει
   `backfill_insider_transactions_history.py`).
 
+### Αποτελέσματα μέχρι τώρα (ενημέρωση 22 Δεκ 2026)
+- **Φ0 ✅:** golden +8.99% / Sharpe 0.50 / MaxDD −22.75% / 688 trades
+  (snapshot `data_20261221`). 22 tests. Εύρημα: 171/180 `stop_breakeven`
+  γίνονται την πρώτη μέρα μετά το guard (στην ουσία «αν είσαι κάτω τη 15η μέρα, πούλα»).
+- **Φ1 ✅ FAIL:** walk-forward 48 συνδυασμών, ενωμένη OOS 2015→2025-07:
+  Sharpe 0.53 vs SPY 0.84, MaxDD −30.9%, DSR 0.955, 526 trades. 6 διαφορετικοί
+  συνδυασμοί σε 11 folds (καμία σταθερή επιλογή). Η χρονική έξοδος (B)
+  επιλέχθηκε 8/11 και έχει το υψηλότερο full-period Sharpe (έως 0.63), αλλά
+  **όλοι** οι συνδυασμοί χάνουν στο 2023–2025 (regime συγκέντρωσης mega-cap).
+  Κερδίζει το SPY σε 2015, 2018, 2020, 2022 (+15% vs −8%).
+  Συνέπεια: καμία νέα αναζήτηση εισόδου/εξόδου στο 2011–2025. Νέες δοκιμές
+  μόνο με νέες μεταβλητές (Φ3) ή νέα δεδομένα (Φ2b).
+- Γνωστά bias προς τα πάνω (δεν διορθώθηκαν, Tier 0): score_deterioration
+  fill στο ίδιο close · survivorship (δεδομένα για 652/844 tickers).
+
 ---
 
 ## Σειρά φάσεων και πύλες
@@ -44,13 +59,14 @@
                                                         └─ FAIL ─► MR μένει signal/email,
                                                                    όχι νέο tuning στο 2011–2025
 Φ2 Email v2 + scan log  (ανεξάρτητη, μετά τη Φ0)
-Φ3 Insider: 3a event study (πάντα) · 3b tag στα MR trades (μόνο αν Φ1 PASS)
+Φ2b Forward log εξόδων (baseline, B20, B40) από το merge και μετά
+Φ3 Insider: 3a event study · 3b διάγνωση στα golden trades · 3c backtest A/B (2 arms)
 Φ4 Options: 4a features τώρα · 4b ανάλυση ΟΧΙ πριν 2027-02-01
 Φ5 News tags: 5a τώρα · 5b ανάλυση ΟΧΙ πριν 2027-06-01
 Φ6 Production hygiene (οποτεδήποτε μετά τη Φ2)
 ```
 
-Προτεινόμενη σειρά sessions: **0 → 2 → 1 → 3 → 4a → 5a → 6 → (Φεβ) 4b → (Ιούν) 5b**.
+Προτεινόμενη σειρά sessions: **0 ✅ → 2 → 1 ✅ (FAIL) → 2b → 3 → 4a → 5a → 6 → (Φεβ) 4b → (Ιούν) 5b → (+12 μήνες) 2b.4**.
 Η Φ2 (shadow layer) μπαίνει **πριν** τη Φ1, γιατί κάθε μέρα χωρίς καταγραφή
 χάνεται οριστικά, ενώ τα backtests μπορούν να περιμένουν. Η Φ2 δεν αγγίζει
 score, config ή backtester, οπότε δεν επηρεάζει τη Φ1.
@@ -348,38 +364,111 @@ stop/target που δείχνει το email να αντιστοιχούν στ�
 
 ---
 
-## ΦΑΣΗ 3 — Insider transactions
+## ΦΑΣΗ 2b — Forward log εξόδων (νέα δεδομένα, μετά το merge της Φ2)
 
-3.0 **Κάλυψη δεδομένων (read-only queries).** Πίνακας ανά έτος 2011–2025:
-    πλήθος Form 4 γραμμών, tickers με δεδομένα, % των point-in-time S&P
-    members που καλύπτονται. Το universe των ~768 CIK προέρχεται από το
-    **σημερινό** fundamentals universe → εταιρείες που έφυγαν νωρίς λείπουν
-    (survivorship). Αν η κάλυψη πριν το 2018 είναι < 70% των members ή το
-    backfill δεν έχει τρέξει έως το 2011: **σταμάτα** και ρώτα τον Γιώργο
-    αν θα τρέξει το `backfill_insider_transactions_history.py` (κρατάει ώρες
-    λόγω SEC rate limit). Μην αλλάξεις schema ή shared library.
+**Γιατί:** η Φ1 έδειξε ότι η χρονική έξοδος έχει καλύτερο Sharpe σε όλη την
+περίοδο, αλλά το walk-forward δεν απέδειξε ότι νικά το SPY. Περαιτέρω δοκιμές
+στο 2011–2025 απαγορεύονται. Ο μόνος νόμιμος δρόμος είναι **νέα δεδομένα**:
+καταγραφή από σήμερα, πριν από κάθε αποτέλεσμα.
 
-**Ορισμός feature (ΚΛΕΙΔΩΜΕΝΟΣ):**
-`insider_cluster_buy(ticker, d) = True` αν στις 90 ημερολογιακές μέρες πριν
-το d υπάρχουν ≥ 2 **διαφορετικοί** insiders με `is_officer` ή `is_director`,
-`transaction_code == "P"`, συνολική αξία (`shares · price_per_share`) ≥ $50,000.
+2b.1 Νέο `experiments/forward_paper.py`: εικονικά χαρτοφυλάκια (paper, χωρίς
+     χρήματα) που ξεκινούν **ταυτόχρονα** από το `FORWARD_START` (ημερομηνία
+     του merge της Φ2b, γράφεται στο `docs/ROADMAP_STATUS.md`), με κεφάλαιο
+     10,000 το καθένα:
+     - `fwd_baseline`: το κλειδωμένο config, όπως είναι
+     - `fwd_B20`: ίδιο, με `exit_variant="B_time_exit"`, `time_exit_days=20`
+     - `fwd_B40`: ίδιο, με `exit_variant="B_time_exit"`, `time_exit_days=40`
+     Universe και scores από το ίδιο scan του close (Φ2, όλος ο S&P 500).
+     Είσοδοι στο πρώτο trading day κάθε μήνα (ίδια cadence με το backtest),
+     fill στο Open της επόμενης μέρας, έξοδοι ελέγχονται κάθε μέρα με το
+     `_check_exit_daily` του `backtester.py` (import, όχι αντιγραφή κώδικα),
+     `realistic_stop_fills=True`, ίδια κόστη.
+2b.2 Αποθήκευση στο `logs/forward/<variant>/` (state JSON, trades CSV,
+     equity CSV), commit back από το workflow. Idempotent: το ίδιο run δύο
+     φορές την ίδια μέρα δεν αλλάζει τίποτα. Unit test με synthetic δεδομένα
+     (σωστή cadence, σωστή χρονική έξοδος, idempotency).
+2b.3 Μία γραμμή στο email (ενότητα Shadow): equity των τριών και του SPY από
+     το `FORWARD_START`. **Μόνο παρατήρηση.**
+2b.4 **Pre-registered αξιολόγηση: ΟΧΙ πριν από 12 μήνες από το `FORWARD_START`.**
+     Τότε: Sharpe, MaxDD, απόδοση των τριών vs SPY, με τα caveats του μικρού
+     δείγματος. Οποιαδήποτε υιοθέτηση θέλει νέο pre-registration από τον Γιώργο.
+     Μέχρι τότε, καμία αλλαγή config με βάση το forward log.
+
+---
+
+## ΦΑΣΗ 3 — Insider transactions (event study + backtest)
+
+**Γιατί επιτρέπεται backtest στο 2011–2025 μετά το FAIL της Φ1:** τα insider
+δεδομένα είναι **νέα μεταβλητή** που δεν έχει δοκιμαστεί ποτέ σε αυτά τα
+δεδομένα, με ορισμούς κλειδωμένους εδώ, πριν από κάθε αποτέλεσμα. Δεν γίνεται
+καμία αναζήτηση παραμέτρων. Το τεστ μετράει ως **2 νέες δοκιμές** (δύο arms)
+και γράφεται έτσι στην αναφορά.
+
+3.0 **Κάλυψη δεδομένων (read-only).** Πηγή: `data_local/insider_transactions/`
+    ή Postgres μέσω `trading-shared-data` (μόνο read-only queries). Πίνακας ανά
+    έτος 2011–2025: πλήθος Form 4 γραμμών, tickers με δεδομένα, % των
+    point-in-time S&P members που καλύπτονται, % των **trades του golden** που
+    έχουν κάλυψη. Το universe των ~768 CIK προέρχεται από το **σημερινό**
+    fundamentals universe → εταιρείες που έφυγαν νωρίς λείπουν (survivorship).
+    Αν η κάλυψη των golden trades πριν το 2018 είναι < 70% ή το backfill δεν
+    έχει φτάσει το 2011: **σταμάτα** και ρώτα τον Γιώργο αν θα τρέξει το
+    `backfill_insider_transactions_history.py` (κρατάει ώρες λόγω SEC rate
+    limit). Μην αλλάξεις schema ή shared library.
+
+**Ορισμοί features (ΚΛΕΙΔΩΜΕΝΟΙ, καμία άλλη παραλλαγή):**
+Παράθυρο: 90 ημερολογιακές μέρες πριν το d. Μόνο insiders με `is_officer` ή
+`is_director`. Αξία = `shares · price_per_share`.
 `available_at = filing_date + 1 trading day`. Join μόνο μέσω `asof_join`.
-Καμία άλλη παραλλαγή ορισμού.
+- `insider_cluster_buy(ticker, d)` = ≥ 2 **διαφορετικοί** insiders με
+  `transaction_code == "P"` και συνολική αξία αγορών ≥ $50,000.
+- `insider_heavy_sell(ticker, d)` = ≥ 2 **διαφορετικοί** insiders με
+  `transaction_code == "S"` και συνολική αξία πωλήσεων ≥ $1,000,000, **και**
+  καμία αγορά `P` στο ίδιο παράθυρο.
+Ticker χωρίς κάλυψη → και τα δύο `False` (καμία πληροφορία = καμία παρέμβαση).
+Το `test_no_lookahead` επεκτείνεται: future poisoning και στα insider δεδομένα
+(αλλοίωση των filings μετά το T → καμία αλλαγή στα flags ≤ T).
 
-3a **Event study (τρέχει πάντα, ανεξάρτητα από τη Φ1).** Event = πρώτη μέρα
-   που γίνεται True ανά ticker (νέο event μόνο μετά από 180 μέρες χωρίς flag).
-   Μόνο point-in-time members και μόνο καλυμμένα tickers. Forward returns
-   20/60/120 trading days από το Open της επόμενης μέρας, abnormal vs SPY και
-   vs equal-weight universe. t cluster-robust ανά μήνα event. Περίοδος
-   2011 → `RESEARCH_END`. Πίνακας ανά έτος. **Μόνο αναφορά.**
-   Επιπλέον, περιγραφικά: flag στα trades του golden baseline (ημερομηνία
-   απόφασης), flagged vs μη-flagged (n, mean, median pnl). Καμία απόφαση από αυτό.
+3a **Event study (μόνο αναφορά).** Event = πρώτη μέρα που το
+   `insider_cluster_buy` γίνεται True ανά ticker (νέο event μόνο μετά από 180
+   μέρες χωρίς flag). Μόνο point-in-time members και καλυμμένα tickers.
+   Forward returns 20/60/120 trading days από το Open της επόμενης μέρας,
+   abnormal vs SPY (το παγωμένο `spy_20261222.parquet`) και vs equal-weight
+   universe. t cluster-robust ανά μήνα event. Το ίδιο, χωριστά, για το
+   `insider_heavy_sell`. Πίνακας ανά έτος.
 
-3b **Tag στα MR trades (μόνο αν Φ1 PASS και έγινε η Φ1.5).** Στα trades του
-   υιοθετημένου config: flag στην ημερομηνία απόφασης. Σύγκριση flagged vs
-   μη-flagged (n, mean, median pnl, cluster-robust t διαφοράς). **Μόνο αναφορά,
-   κανένα φίλτρο.** Ένα φίλτρο χρειάζεται δικό του pre-registration από τον
-   Γιώργο σε επόμενη έκδοση αυτού του εγγράφου.
+3b **Διάγνωση στα trades του golden (μόνο αναφορά).** Για κάθε trade του
+   golden baseline, τα δύο flags στην ημερομηνία απόφασης. Πίνακας:
+   flagged vs μη-flagged → n, mean/median pnl, **ποσοστό εξόδων σε stop
+   (guard/breakeven/floor)**, cluster-robust t της διαφοράς.
+   Το κεντρικό ερώτημα, γραμμένο από πριν: *ξεχωρίζουν τα insider δεδομένα
+   τα trades που καταλήγουν σε stop από αυτά που φτάνουν στον στόχο;*
+
+3c **Backtest A/B (ΚΛΕΙΔΩΜΕΝΟ pre-registration).**
+   *Υλοποίηση (Tier 1, opt-in):* νέα παράμετρος στο `run_backtest()`
+   `candidate_hook: Callable | None = None`. Καλείται σε κάθε review date με
+   (review_date, DataFrame υποψηφίων μετά τα hard filters και το threshold)
+   και επιστρέφει DataFrame υποψηφίων (μπορεί να αφαιρεί γραμμές ή να αλλάζει
+   σειρά, όχι να προσθέτει). `None` → byte-identical με το golden
+   (`test_defaults_unchanged`). Ο hook βλέπει μόνο δεδομένα με
+   `available_at < review_date` (μέσω `asof_join`).
+   *Arms (ακριβώς δύο, πάνω στο κλειδωμένο baseline config, στο ίδιο snapshot):*
+   - **I1 veto:** αφαιρούνται οι υποψήφιοι με `insider_heavy_sell == True`.
+   - **I2 priority:** οι υποψήφιοι με `insider_cluster_buy == True` μπαίνουν
+     πρώτοι στη σειρά (μεταξύ τους και για τους υπόλοιπους, η σειρά μένει
+     όπως ήταν). Δεν αφαιρείται κανείς.
+   `assert_single_change(kw, allowed={"candidate_hook"})`. Baseline = golden.
+   *Ένα arm ΠΕΡΝΑΕΙ μόνο αν ισχύουν όλα:*
+   1. Sharpe (μηνιαίο) **≥ golden + 0.10**
+   2. MaxDD όχι χειρότερο από το golden κατά περισσότερο από **3pp**
+   3. **≥ 300** trades
+   4. Sharpe καλύτερο από το golden σε **≥ 6 από τα 11** test έτη της Φ1
+      (2015 … 2025-07, ίδιος ορισμός έτους με τη Φ1), για σταθερότητα
+   Μη αποφασιστικά: πόσα trades άλλαξαν (overlap με το golden), exit breakdown,
+   πόσες φορές ενεργοποιήθηκε ο hook ανά έτος.
+   *Αν περάσει:* πρόταση στο `docs/reports/phase-3-proposed.md` και καταγραφή
+   του flag στο forward log (Φ2b) ως επιπλέον παραλλαγή. **Όχι** αλλαγή του
+   `config_locked.py` από το Claude Code. *Αν δεν περάσει:* τα insider μένουν
+   shadow/context στο email· καμία νέα παραλλαγή ορισμού στο 2011–2025.
 
 ---
 

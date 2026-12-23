@@ -11,7 +11,16 @@
    - `docs\claude_code\WORK_PLAN.md` και `docs\claude_code\README_CLAUDE_CODE.md`
 2. **Έλεγξε με το μάτι το `config_locked.py`** (5 λεπτά, είναι το πιο σημαντικό βήμα).
    Τα 6.0 / 6.0 / 30-20-15-10-10 / realistic_stop_fills=True πρέπει να είναι αυτά που ξέρεις.
-3. Στο `.gitignore` πρόσθεσε: `experiments/output/`
+3. Στο `.gitignore` πρόσθεσε **δύο** γραμμές, **πριν** αντιγράψεις τα archives:
+   ```
+   experiments/output/
+   data_local/
+   ```
+   Μετά φτιάξε τον φάκελο `data_local\` στη ρίζα του repo και αντίγραψε μέσα:
+   `data_local\options\`, `data_local\news\`, `data_local\insider_transactions\`.
+   Έλεγξε με `git status` ότι **δεν** εμφανίζεται τίποτα από το `data_local`.
+   (Το repo είναι δημόσιο: αν μπουν στο git, ανεβαίνουν σε όλο τον κόσμο,
+   και αρχεία > 100 MB θα κάνουν το push να αποτύχει.)
 4. Αν θέλεις να αλλάξεις κάποιο pre-registered κριτήριο (π.χ. το πλέγμα των 48
    συνδυασμών της Φάσης 1, το «Sharpe ≥ SPY», τα $50,000 για insider), **κάν' το τώρα** στο `WORK_PLAN.md`,
    πριν τρέξει οτιδήποτε. Μετά δεν αλλάζει.
@@ -70,11 +79,22 @@ context στο email, prompt v2 αν πληρούται η προϋπόθεση)
 Dry run τοπικά, δείγμα email και δείγμα scan log στην αναφορά, push, στάση.
 ```
 
+### Φάση 2b (μετά το merge της Φάσης 2)
+```
+Διάβασε το CLAUDE.md και το WORK_PLAN.md. Κάνε ΜΟΝΟ τη Φάση 2b (forward log εξόδων:
+fwd_baseline, fwd_B20, fwd_B40). Χρησιμοποίησε το _check_exit_daily του backtester.py με import,
+όχι αντιγραφή. Unit tests, dry run, και αν χρειαστεί αλλαγή στο workflow YAML ρώτα με πρώτα.
+Αναφορά, push, στάση.
+```
+
 ### Φάση 3
 ```
 Διάβασε το CLAUDE.md και το WORK_PLAN.md. Κάνε ΜΟΝΟ τη Φάση 3 (insider).
 Ξεκίνα από το 3.0 (κάλυψη). Αν δεν πληρούνται οι προϋποθέσεις, σταμάτα και ρώτα.
-Ο ορισμός του feature είναι κλειδωμένος.
+Μετά 3a και 3b (μόνο αναφορά). Για το 3c: υλοποίησε πρώτα το candidate_hook ως opt-in,
+επιβεβαίωσε το test_defaults_unchanged, κάνε commit το pre-registration στο lab notebook,
+και ΜΕΤΑ τρέξε τα δύο arms (I1, I2) ΜΙΑ φορά το καθένα. Οι ορισμοί είναι κλειδωμένοι.
+Εφάρμοσε το κριτήριο μηχανικά. Αναφορά, push, στάση.
 ```
 
 ### Φάση 4a / 5a / 6
