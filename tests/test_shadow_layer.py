@@ -1,13 +1,14 @@
 """Shadow layer (Phase 2): definitions, non-fatal fetching, scan log. All offline."""
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from experiments import shadow_monitor
-from experiments.shadow import collect, insider, mail, news_tags, options_defs, scan_log
+from experiments.shadow import (collect, insider, mail, news_relevance, news_tags,
+                                options_defs, scan_log)
 
 ASOF = date(2024, 6, 28)
 
@@ -104,10 +105,11 @@ def test_every_source_failing_is_non_fatal_and_leaks_nothing(tmp_path, monkeypat
 
     monkeypatch.delenv("FINNHUB_API_KEY", raising=False)
     monkeypatch.setattr(options_defs, "fetch_options", boom)
+    monkeypatch.setattr(options_defs, "fetch_options_v2", boom)
     monkeypatch.setattr(insider, "fetch_insider", boom)
     rows, headlines = collect.collect(["X"], {"X": pd.Series([1.0])}, ASOF, tmp_path)
     r = rows["X"]
-    assert r["shadow_errors"] == "options:RuntimeError;news:no_api_key;insider:RuntimeError"
+    assert r["shadow_errors"] == "options:RuntimeError;options_v2:RuntimeError;news:no_api_key;insider:RuntimeError"
     assert np.isnan(r["shadow_opt_atm_iv"]) and np.isnan(r["shadow_news_n"]) and headlines == {}
     assert "N/A" in "\n".join(mail.section(["X"], rows, headlines))
     assert mail.context_fields(r)["shadow_ins_n_buys"] is None
@@ -131,7 +133,9 @@ def test_scan_log_first_write_wins_and_monitor_reads_it(tmp_path):
     scored = scan_log.top_of_scan(data, top_n=5)
     assert 0 < len(scored) <= 5
     shadow = {s["ticker"]: {**collect._empty_row(), "shadow_errors": "news:no_api_key"} for s in scored}
-    table = scan_log.build_table(scored, {}, {}, shadow)
+    table = scan_log.build_table(scored, {}, {}, shadow, trade_date="2024-06-28",
+                                 prices_at=datetime(2024, 6, 29, 1, tzinfo=timezone.utc))
+    assert set(table["trade_date"]) == {"2024-06-28"} and table["market_closed"].all()
     needed = {"timestamp", "ticker", "composite_score", "s_rsi", "s_mr", "close", "atr",
               "tier", "sector", "config_hash", "shadow_errors", "shadow_opt_schema"}
     assert needed <= set(table.columns)
@@ -140,3 +144,102 @@ def test_scan_log_first_write_wins_and_monitor_reads_it(tmp_path):
     assert scan_log.write_scan(table, "2024-06-28", tmp_path) is None
     text = shadow_monitor.render("2024-06", shadow_monitor.load_month("2024-06", tmp_path))
     assert "news:no_api_key" in text
+    old = shadow_monitor.load_month("2024-06", tmp_path)
+    old = old.drop(columns=[c for c in old if "_v2_" in c or "_relevant_" in c])
+    assert "options v2" in shadow_monitor.render("2024-06", old)
+
+
+@pytest.mark.parametrize("utc,closed", [
+    ("2026-12-22T20:59:00", False),   # 15:59 ET (winter)
+    ("2026-12-22T21:00:00", True),
+    ("2026-12-23T01:09:00", True),    # late run, next day in UTC
+    ("2026-07-01T20:00:00", True),    # 16:00 ET (summer)
+])
+def test_market_closed_is_new_york_time(utc, closed):
+    at = datetime.fromisoformat(utc).replace(tzinfo=timezone.utc)
+    day = "2026-07-01" if utc.startswith("2026-07") else "2026-12-22"
+    assert scan_log.market_closed(day, at) is closed
+
+
+@pytest.mark.parametrize("name,short", [
+    ("Visa Inc.", "Visa"), ("The Goldman Sachs Group, Inc.", "Goldman Sachs"),
+    ("Amazon.com, Inc.", "Amazon"), ("Meta Platforms, Inc.", "Meta"),
+    ("JPMorgan Chase & Co.", "JPMorgan Chase"), ("Eli Lilly and Company", "Eli Lilly"),
+])
+def test_short_company_name(name, short):
+    assert news_relevance.short_name(name) == short
+
+
+def test_relevant_headlines_need_ticker_or_name():
+    def kept(ticker, name, *headlines):
+        return [i["headline"] for i in news_relevance.relevant(
+            [{"headline": h} for h in headlines], ticker, name)]
+
+    assert kept("V", "Visa Inc.", "Visa raises dividend", "Buy $V now", "Plan V for victory",
+                "Visas delayed") == ["Visa raises dividend", "Buy $V now"]
+    assert kept("TGT", "Target Corporation", "Analyst lifts price target",
+                "Target cuts prices", "3 picks (TGT)") == ["Target cuts prices", "3 picks (TGT)"]
+    assert kept("GOOG", "Alphabet Inc.", "Google unveils chip", "Stocks to watch") == ["Google unveils chip"]
+    assert kept("GOOG", "Alphabet Inc.", "GOOGL: buy the dip") == ["GOOGL: buy the dip"]
+    assert kept("NVDA", "NVIDIA Corporation", "Nvidia shares drop") == ["Nvidia shares drop"]
+    assert kept("MCD", "McDonald's Corporation", "McDonald\u2019s adds a menu") == ["McDonald\u2019s adds a menu"]
+
+
+def test_relevant_news_columns_and_mail(tmp_path, monkeypatch):
+    import sys
+    import types
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    items = [{"finnhub_id": i, "headline": h, "source": "S", "published_at": now - timedelta(hours=i)}
+             for i, h in enumerate(["Acme Q3 earnings beat", "Fed rate cut hopes"], 1)]
+
+    class Scanner:
+        sleep = 0
+
+        def __init__(self, **k):
+            pass
+
+        def _fetch_ticker(self, t):
+            return items
+
+    monkeypatch.setitem(sys.modules, "news_scanner", types.SimpleNamespace(NewsScanner=Scanner))
+    for name in ("fetch_options", "fetch_options_v2"):
+        monkeypatch.setattr(options_defs, name, lambda *a, **k: {})
+    monkeypatch.setattr(insider, "fetch_insider", lambda *a, **k: {})
+    monkeypatch.setattr(news_relevance, "company_name", lambda t: "Acme Corp.")
+    rows, headlines = collect.collect(["ACME"], {"ACME": pd.Series([1.0])}, ASOF, tmp_path, save=False)
+    r = rows["ACME"]
+    assert (r["shadow_news_n"], r["shadow_news_relevant_n"]) == (2, 1)
+    assert r["shadow_news_macro_sector"] == 1 and r["shadow_news_relevant_macro_sector"] == 0
+    assert r["shadow_news_relevant_earnings"] == 1
+    text = "\n".join(mail.section(["ACME"], rows, headlines))
+    assert "Acme Q3" in text and "Fed rate" not in text
+
+    monkeypatch.setattr(news_relevance, "company_name", lambda t: None)
+    rows, headlines = collect.collect(["ACME"], {"ACME": pd.Series([1.0])}, ASOF, tmp_path, save=False)
+    assert np.isnan(rows["ACME"]["shadow_news_relevant_n"]) and headlines == {}
+    assert "news_relevant:no name" in rows["ACME"]["shadow_errors"]
+
+
+def test_v2_expiry_is_nearest_to_30_days_within_20_45():
+    d = lambda n: (ASOF + timedelta(days=n)).isoformat()
+    assert options_defs.pick_expiry_v2([d(8), d(22), d(36), d(60)], ASOF) == (d(36), 36)
+    assert options_defs.pick_expiry_v2([d(19), d(46)], ASOF) is None
+
+
+def test_v2_iv_from_mid_and_liquidity_filter():
+    t, spot, strikes = 30 / 365, 100.0, [95.0, 100.0, 105.0]
+
+    def chain(is_call, oi=(10, 10, 10)):
+        px = [options_defs._black76(spot, k, t, 0.30, is_call) for k in strikes]
+        return pd.DataFrame({"strike": strikes, "bid": [p * 0.98 for p in px],
+                             "ask": [p * 1.02 for p in px], "impliedVolatility": 0.9,
+                             "openInterest": list(oi), "volume": [1, 1, 1]})
+
+    f = options_defs.features_v2(chain(True), chain(False), spot, 30)
+    assert f["atm_iv"] == pytest.approx(0.30, abs=1e-3) and f["iv_source"] == "mid"
+    assert f["skew"] == pytest.approx(0.0, abs=1e-3)
+    dead = options_defs.features_v2(chain(True, (10, 10, 0)), chain(False, (0, 10, 10)), spot, 30)
+    assert np.isnan(dead["iv_call5"]) and np.isnan(dead["iv_put5"]) and dead["pcr_oi"] == 1.0
+    no_ask = options_defs.features_v2(chain(True).assign(ask=0.0), chain(False).assign(ask=0.0), spot, 30)
+    assert no_ask["atm_iv"] == pytest.approx(0.9) and no_ask["iv_source"] == "yahoo"

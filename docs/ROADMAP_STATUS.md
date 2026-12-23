@@ -1,9 +1,9 @@
-# Κατάσταση (ενημέρωση: 2026-12-22)
+# Κατάσταση (ενημέρωση: 2026-12-23)
 
 | Φάση | Κατάσταση |
 |---|---|
 | 0 Δίχτυ ασφαλείας | ✅ merged |
-| 2 Email v2 + scan log | έτοιμη στο `phase-2-shadow-scan-log`, περιμένει merge· θέλει secret `FINNHUB_API_KEY` και έλεγχο του πρώτου close run |
+| 2 Email v2 + scan log | ✅ merged· διορθώσεις (σχετικές ειδήσεις, `opt_v2`, `trade_date`) στο `phase-2-fixes`, περιμένουν merge |
 | 1 Walk-forward | **FAIL** (Sharpe 0.53 vs SPY 0.84, MaxDD −30.9%)· branch `phase-1-walkforward`, περιμένει merge της αναφοράς· καμία αλλαγή config |
 | 3 Insider | τοπικό archive μόνο από 2023-08: θέλει backfill/έλεγχο βάσης |
 | 4a / 5a / 6 | εκκρεμούν |

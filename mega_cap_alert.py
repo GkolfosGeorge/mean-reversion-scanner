@@ -78,7 +78,7 @@ import sys
 import time
 import smtplib
 from email.mime.text import MIMEText
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd     # used by _diagnose_exclusion (was missing: NameError on a rare path)
 
@@ -309,14 +309,15 @@ def get_regime() -> tuple[list[str], dict]:
         return [f"Regime: μη διαθέσιμο ({type(e).__name__})", ""], {}
 
 
-def _scan_universe() -> tuple[list[dict], str]:
-    """Top 60 of the whole S&P 500 and the date of the last price bar."""
+def _scan_universe() -> tuple[list[dict], str, datetime]:
+    """Top 60 of the whole S&P 500, the date of the last price bar, download time."""
+    prices_at = datetime.now(timezone.utc)
     data = download_sp500_data(
         get_tickers(UNIVERSE), folder_path=DATA_FOLDER, universe_name=f"scanlog_{UNIVERSE}",
     )
     scored = scan_log.top_of_scan(data)
     _keep_closes(data, scored)
-    return scored, data.index.max().strftime("%Y-%m-%d")
+    return scored, data.index.max().strftime("%Y-%m-%d"), prices_at
 
 
 def _collect(tickers: list[str], asof: str | None, budget_s: float) -> tuple[dict, dict]:
@@ -343,7 +344,10 @@ def get_shadow(mega_scored: list[dict], watchlist_scored: list[dict]) -> tuple[l
     by_score = lambda rows: [s["ticker"] for s in sorted(rows, key=lambda x: -x["composite_score"])]
     in_mail = list(dict.fromkeys(by_score(mega_scored) + by_score(watchlist_scored)))
     in_mail = in_mail[:SHADOW_MAIL_TICKERS]
-    values, headlines = _collect(in_mail, None, SHADOW_MAIL_BUDGET_S)
+    # trading day of the prices, not the run's UTC date: a late close run must not
+    # count filings of the next day (these values are reused in the scan log)
+    asof = max((c.index.max() for c in _CLOSES.values()), default=None)
+    values, headlines = _collect(in_mail, asof and asof.strftime("%Y-%m-%d"), SHADOW_MAIL_BUDGET_S)
     return (in_mail if values else []), values, headlines
 
 
@@ -355,17 +359,19 @@ def write_scan_log(fetched: dict, run_tag: str) -> None:
     if not SHADOW or not (run_tag in LOG_RUNS or _dry_run()):
         return
     try:
-        scan, bar_date = _scan_universe()
+        scan, bar_date, prices_at = _scan_universe()
         symbols = [s["ticker"] for s in scan]
         left = SCRIPT_BUDGET_S - (time.time() - _STARTED)
         shadow, _ = _collect([t for t in symbols if t not in fetched], bar_date,
                              max(0, min(SHADOW_BUDGET_S, left)))
         # same cache file as the mega-cap section: already looked up today
         sectors, caps = get_sectors_and_caps(symbols, folder_path=DATA_FOLDER, universe_name=UNIVERSE)
-        table = scan_log.build_table(scan, sectors, caps, {**shadow, **fetched})
+        table = scan_log.build_table(scan, sectors, caps, {**shadow, **fetched},
+                                     trade_date=bar_date, prices_at=prices_at)
         if _dry_run():
             print(f"   [Shadow] dry run: scan log NOT written ({len(table)} rows, "
-                  f"{len(table.columns)} columns, bar date {bar_date})")
+                  f"{len(table.columns)} columns, trade date {bar_date}, "
+                  f"market closed {scan_log.market_closed(bar_date, prices_at)})")
         else:
             path = scan_log.write_scan(table, bar_date)
             print(f"   [Shadow] scan log -> {path or 'already written for ' + bar_date}")

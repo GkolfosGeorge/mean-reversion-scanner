@@ -26,7 +26,7 @@ def section(tickers: list[str], shadow: dict, headlines: dict) -> list[str]:
         r = shadow.get(t, {})
         g = r.get
         cluster = g("shadow_ins_cluster_buy")
-        expiry = g("shadow_opt_expiry")
+        expiry, v2 = g("shadow_opt_expiry"), g("shadow_opt_v2_expiry")
         lines += [
             t,
             f"  Options: ATM IV {_f(g('shadow_opt_atm_iv'), '.0f', 100, '%')} "
@@ -34,13 +34,19 @@ def section(tickers: list[str], shadow: dict, headlines: dict) -> list[str]:
             f"implied move ±{_f(g('shadow_opt_implied_move'), '.1f', 100, '%')} · "
             f"PCR OI {_f(g('shadow_opt_pcr_oi'), '.2f')} · "
             f"skew put5−call5 {_f(g('shadow_opt_skew'), '+.1f', 100, ' μον.')}",
+            f"  Options ~30ημ: ATM IV {_f(g('shadow_opt_v2_atm_iv'), '.0f', 100, '%')} "
+            f"(λήξη {'N/A' if _missing(v2) else v2}) · "
+            f"implied move ±{_f(g('shadow_opt_v2_implied_move'), '.1f', 100, '%')} · "
+            f"PCR OI {_f(g('shadow_opt_v2_pcr_oi'), '.2f')} · "
+            f"skew {_f(g('shadow_opt_v2_skew'), '+.1f', 100, ' μον.')}",
             f"  Insider 90ημ: αγορές P {_f(g('shadow_ins_n_buys'), '.0f')} "
             f"({_f(g('shadow_ins_n_buyers'), '.0f')} insiders, ${_f(g('shadow_ins_buy_value'), ',.0f')}) · "
             f"πωλήσεις ${_f(g('shadow_ins_sell_value'), ',.0f')} (θορυβώδες) · "
             f"cluster buy: {'N/A' if _missing(cluster) else ('ΝΑΙ' if cluster else 'όχι')}",
         ]
-        n = g("shadow_news_n")
-        lines.append(f"  News 7ημ: {'N/A' if _missing(n) else f'{int(n)} τίτλοι'}")
+        n, total = g("shadow_news_relevant_n"), g("shadow_news_n")
+        lines.append("  News 7ημ: " + ("N/A" if _missing(n) else
+                     f"{int(n)} σχετικοί τίτλοι (από {int(total)} συνολικά)"))
         for h in headlines.get(t, [])[:MAX_HEADLINES]:
             title = " ".join(str(h["headline"]).split())[:160]
             lines.append(f"    - {h['published_at']:%d/%m} {h.get('source') or '?'}: {title}")
