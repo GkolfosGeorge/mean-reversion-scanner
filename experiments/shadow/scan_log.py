@@ -1,7 +1,8 @@
 """
 The daily scan log: top 60 of the whole S&P 500 by composite score, core
-columns + shadow columns, one file per trading day. First write wins: a rerun
-never replaces what was recorded that day.
+columns + shadow columns, one file per trading day. First write wins, with one
+exception: a file written before the close (market_closed False, a run delayed
+into the next session) is replaced by the first run after the close.
 """
 
 from __future__ import annotations
@@ -69,9 +70,19 @@ def build_table(scored: list[dict], sectors: dict, caps: dict, shadow: dict,
     return pd.DataFrame(records)
 
 
+def _partial_day(path: Path) -> bool:
+    """True only if the file says its prices were taken before the close."""
+    try:
+        return not pd.read_csv(path, usecols=["market_closed"])["market_closed"].any()
+    except (ValueError, OSError):       # no such column (older files) or unreadable: keep it
+        return False
+
+
 def write_scan(table: pd.DataFrame, bar_date: str, folder: Path = SCAN_DIR) -> Path | None:
     path = Path(folder) / f"{bar_date}_close.csv.gz"
-    if table.empty or path.exists():
+    if table.empty:
+        return None
+    if path.exists() and not (table["market_closed"].all() and _partial_day(path)):
         return None
     path.parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(path, index=False)

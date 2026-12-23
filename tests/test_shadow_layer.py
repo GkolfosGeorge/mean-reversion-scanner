@@ -149,6 +149,22 @@ def test_scan_log_first_write_wins_and_monitor_reads_it(tmp_path):
     assert "options v2" in shadow_monitor.render("2024-06", old)
 
 
+def test_after_close_run_replaces_a_partial_day_file_only(tmp_path):
+    def table(closed, score):
+        return pd.DataFrame({"ticker": ["X"], "composite_score": [score], "market_closed": [closed]})
+
+    write = lambda t: scan_log.write_scan(t, "2024-06-28", tmp_path)
+    path = write(table(False, 1.0))
+    assert write(table(False, 2.0)) is None                 # partial never replaces partial
+    assert write(table(True, 3.0)) == path                  # the real close does
+    assert write(table(True, 4.0)) is None and write(table(False, 5.0)) is None
+    assert pd.read_csv(path)["composite_score"].tolist() == [3.0]
+
+    old = tmp_path / "2024-06-27_close.csv.gz"              # written before the column existed
+    table(True, 1.0).drop(columns="market_closed").to_csv(old, index=False)
+    assert scan_log.write_scan(table(True, 2.0), "2024-06-27", tmp_path) is None
+
+
 @pytest.mark.parametrize("utc,closed", [
     ("2026-12-22T20:59:00", False),   # 15:59 ET (winter)
     ("2026-12-22T21:00:00", True),
