@@ -20,10 +20,13 @@ SCAN_DIR = ROOT / "logs" / "scans"
 OUT_DIR = ROOT / "docs" / "shadow"
 
 COVERAGE = {"options (atm_iv)": "shadow_opt_atm_iv", "options (skew)": "shadow_opt_skew",
-            "insider": "shadow_ins_n_buys", "news": "shadow_news_n"}
+            "insider": "shadow_ins_n_buys", "news": "shadow_news_n",
+            "options v2 (atm_iv)": "shadow_opt_v2_atm_iv", "options v2 (skew)": "shadow_opt_v2_skew",
+            "news relevant": "shadow_news_relevant_n"}
 DISTRIBUTIONS = ["shadow_opt_atm_iv", "shadow_opt_implied_move", "shadow_opt_pcr_oi",
                  "shadow_opt_pcr_volume", "shadow_opt_skew", "shadow_opt_iv_minus_rv",
-                 "shadow_ins_buy_value", "shadow_ins_sell_value", "shadow_news_n"]
+                 "shadow_ins_buy_value", "shadow_ins_sell_value", "shadow_news_n",
+                 "shadow_opt_v2_atm_iv", "shadow_opt_v2_skew", "shadow_news_relevant_n"]
 
 
 def load_month(month: str, scan_dir: Path = SCAN_DIR) -> pd.DataFrame:
@@ -42,6 +45,8 @@ def _num(x) -> str:
 
 
 def render(month: str, df: pd.DataFrame) -> str:
+    # files written before a column existed simply have no value for it
+    df = df.reindex(columns=list(dict.fromkeys([*df.columns, *DISTRIBUTIONS, *COVERAGE.values()])))
     out = [f"# Shadow monitor {month}", "",
            f"{df['date'].nunique()} ημέρες scan, {len(df)} γραμμές, {df['ticker'].nunique()} tickers. "
            "Μόνο παρατήρηση: καμία σύνδεση με αποδόσεις.", "", "## Κάλυψη (% γραμμών με τιμή)", ""]

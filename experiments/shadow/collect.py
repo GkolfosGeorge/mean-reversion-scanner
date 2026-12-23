@@ -15,22 +15,27 @@ from pathlib import Path
 
 import numpy as np
 
-from experiments.shadow import insider, news_tags, options_defs
+from experiments.shadow import insider, news_relevance, news_tags, options_defs
 
 NEWS_DAYS = 7
 
 
 def _code(source: str, e: Exception) -> str:
     detail = str(e) if isinstance(e, (LookupError, TimeoutError, ConnectionError)) \
-        and str(e) in {"no_cik", "no expiry", "budget", "sec_index", "sec_filing"} else type(e).__name__
+        and str(e) in {"no_cik", "no expiry", "no name", "budget", "sec_index", "sec_filing"} else type(e).__name__
     return f"{source}:{detail}"
 
 
 def _empty_row() -> dict:
     row = {f"shadow_opt_{k}": v for k, v in options_defs.empty().items()}
     row |= {f"shadow_ins_{k}": v for k, v in insider.empty().items()}
+    row |= {f"shadow_opt_v2_{k}": v for k, v in options_defs.empty_v2().items()}
     row["shadow_news_n"] = np.nan
     row |= {f"shadow_news_{t}": np.nan for t in news_tags.TAGS}
+    row["shadow_news_relevant_n"] = np.nan
+    row |= {f"shadow_news_relevant_{t}": np.nan for t in news_tags.TAGS}
+    row |= {"shadow_opt_v2_schema": options_defs.SCHEMA_V2,
+            "shadow_news_relevant_schema": news_relevance.VERSION}
     row |= {"shadow_opt_schema": options_defs.SCHEMA, "shadow_ins_schema": insider.SCHEMA,
             "shadow_news_schema": news_tags.VERSION}
     return row
@@ -52,7 +57,7 @@ def recent_headlines(rows: list[dict], now: datetime) -> list[dict]:
 def collect(tickers: list[str], closes: dict, asof: date, cache_dir: Path,
             budget_s: float = 420, save: bool = True) -> tuple[dict, dict]:
     """
-    Returns ({ticker: shadow columns}, {ticker: headlines}).
+    Returns ({ticker: shadow columns}, {ticker: RELEVANT headlines}).
     `tickers` in priority order: when the time budget runs out the last ones are
     left NaN. Order of sources: options, news, insider (the slow one).
     """
@@ -70,6 +75,13 @@ def collect(tickers: list[str], closes: dict, asof: date, cache_dir: Path,
             rows[t].update({f"shadow_opt_{k}": v for k, v in f.items()})
         except Exception as e:
             errors[t].append(_code("options", e))
+        try:
+            if time.time() > deadline:
+                raise TimeoutError("budget")
+            f = options_defs.fetch_options_v2(t, closes[t], asof)
+            rows[t].update({f"shadow_opt_v2_{k}": v for k, v in f.items()})
+        except Exception as e:
+            errors[t].append(_code("options_v2", e))
 
     try:
         from news_scanner import NewsScanner
@@ -89,12 +101,22 @@ def collect(tickers: list[str], closes: dict, asof: date, cache_dir: Path,
             if raw is None:
                 raise ConnectionError("fetch")
             items = recent_headlines(raw, datetime.now(timezone.utc).replace(tzinfo=None))
-            headlines[t] = items
             rows[t]["shadow_news_n"] = len(items)
             rows[t].update({f"shadow_news_{k}": v for k, v in
                             news_tags.tag_counts(i["headline"] for i in items).items()})
         except Exception as e:
             errors[t].append(_code("news", e))
+            continue
+        try:        # without the name the count would be too low: leave it NaN
+            name = news_relevance.company_name(t)
+            if not name:
+                raise LookupError("no name")
+            headlines[t] = news_relevance.relevant(items, t, name)
+            rows[t]["shadow_news_relevant_n"] = len(headlines[t])
+            rows[t].update({f"shadow_news_relevant_{k}": v for k, v in
+                            news_tags.tag_counts(i["headline"] for i in headlines[t]).items()})
+        except Exception as e:
+            errors[t].append(_code("news_relevant", e))
 
     try:
         cache = insider.load_cache(cache_dir)
