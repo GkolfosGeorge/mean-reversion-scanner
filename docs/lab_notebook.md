@@ -141,3 +141,8 @@ signal_threshold, scorer_weights}. config_id c01…c48 = σειρά `itertools.p
 - Έξοδοι: `backtester._check_exit_daily`, `realistic_stop_fills=True`, ίδιο slippage και προμήθειες.
 
 **ΚΡΙΤΗΡΙΟ.** Κανένα πριν τους 12 μήνες (2b.4).
+
+**ΝΟΥΜΕΡΑ.** Μόνο έλεγχοι λειτουργίας: dry run χωρίς γράψιμο· score scan vs forward 60 συγκρίσεις, 0 διαφορές. Καμία απόδοση.
+**ΜΗΧΑΝΙΣΜΟΣ.** Ημέρα D: fill εντολών στο Open, έλεγχος εξόδων, και στην πρώτη μέρα του μήνα νέες εντολές για D+1.
+**ΑΠΟΦΑΣΗ.** Καμία πριν τους 12 μήνες.
+**ΕΠΟΜΕΝΟ.** Πρώτο close run μετά το merge. Λεπτομέρειες: `docs/reports/phase-2b.md`.

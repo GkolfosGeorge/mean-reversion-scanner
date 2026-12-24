@@ -63,6 +63,9 @@ Insider / options / news values are RECORDED, never used: they do not enter
 the score, filter anything or change the order. The close run writes
 logs/scans/<bar date>_close.csv.gz (top 60 of the WHOLE S&P 500); every run
 adds a "Shadow" section for at most 10 tickers of the mail.
+Phase 2b: the close run also advances three PAPER portfolios (no money,
+experiments/forward_paper.py -> logs/forward/); the Shadow section shows one
+line with their equity, as of the previous processed close.
   FINNHUB_API_KEY     - headlines (without it the news fields are N/A)
 
 Usage:
@@ -88,6 +91,7 @@ from data_engine import download_sp500_data
 import scorer_mr
 import claude_review
 from experiments.shadow import collect, mail, scan_log
+from experiments import forward_paper
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIG — edit this
@@ -309,15 +313,15 @@ def get_regime() -> tuple[list[str], dict]:
         return [f"Regime: μη διαθέσιμο ({type(e).__name__})", ""], {}
 
 
-def _scan_universe() -> tuple[list[dict], str, datetime]:
-    """Top 60 of the whole S&P 500, the date of the last price bar, download time."""
+def _scan_universe() -> tuple[list[dict], str, datetime, pd.DataFrame]:
+    """Top 60 of the whole S&P 500, the date of the last price bar, download time, the prices."""
     prices_at = datetime.now(timezone.utc)
     data = download_sp500_data(
         get_tickers(UNIVERSE), folder_path=DATA_FOLDER, universe_name=f"scanlog_{UNIVERSE}",
     )
     scored = scan_log.top_of_scan(data)
     _keep_closes(data, scored)
-    return scored, data.index.max().strftime("%Y-%m-%d"), prices_at
+    return scored, data.index.max().strftime("%Y-%m-%d"), prices_at, data
 
 
 def _collect(tickers: list[str], asof: str | None, budget_s: float) -> tuple[dict, dict]:
@@ -351,6 +355,24 @@ def get_shadow(mega_scored: list[dict], watchlist_scored: list[dict]) -> tuple[l
     return (in_mail if values else []), values, headlines
 
 
+def update_forward(data: pd.DataFrame, prices_at: datetime) -> None:
+    """Advance the paper portfolios with the scan's prices; never raises."""
+    try:
+        universe = list(data.columns.get_level_values(0).unique())
+        # SPY (calendar + benchmark) and held names that left the index
+        extra = sorted(({forward_paper.BENCHMARK} | forward_paper.held_tickers()) - set(universe))
+        if extra:
+            more = download_sp500_data(extra, folder_path=DATA_FOLDER, universe_name="forward_extra")
+            data = pd.concat([data, more], axis=1).sort_index()
+        states = forward_paper.update(data, universe, prices_at, write=not _dry_run())
+        for name, st in states.items():
+            print(f"   [Forward] {name}: up to {st['last_processed']}, {len(st['positions'])} positions, "
+                  f"{len(st['pending'])} orders, cash {st['capital']:,.0f}"
+                  + (" (dry run: NOT written)" if _dry_run() else ""))
+    except Exception as e:
+        print(f"   [Forward] ⚠️ update failed: {type(e).__name__}: {e}")
+
+
 def write_scan_log(fetched: dict, run_tag: str) -> None:
     """
     Top 60 of the S&P 500 -> logs/scans/. Runs AFTER the mail, so it can never
@@ -359,7 +381,8 @@ def write_scan_log(fetched: dict, run_tag: str) -> None:
     if not SHADOW or not (run_tag in LOG_RUNS or _dry_run()):
         return
     try:
-        scan, bar_date, prices_at = _scan_universe()
+        scan, bar_date, prices_at, data = _scan_universe()
+        update_forward(data, prices_at)
         symbols = [s["ticker"] for s in scan]
         left = SCRIPT_BUDGET_S - (time.time() - _STARTED)
         shadow, _ = _collect([t for t in symbols if t not in fetched], bar_date,
@@ -496,6 +519,12 @@ def send_email(
         lines.extend(mail.section(shadow_tickers, shadow_values, headlines))
     except Exception as e:
         print(f"   [Shadow] ⚠️ mail section failed: {type(e).__name__}: {e}")
+    if SHADOW:
+        try:
+            forward = forward_paper.mail_line()
+            lines.extend(([] if shadow_tickers else list(mail.HEADER)) + [forward, ""])
+        except Exception as e:
+            print(f"   [Forward] ⚠️ mail line failed: {type(e).__name__}: {e}")
 
     # ── Claude: reads the mail as written so far, comments, gives verdicts ──
     if CLAUDE_COMMENTARY:
