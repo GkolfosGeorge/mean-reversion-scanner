@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import re
 import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -22,7 +23,8 @@ NEWS_DAYS = 7
 
 def _code(source: str, e: Exception) -> str:
     detail = str(e) if isinstance(e, (LookupError, TimeoutError, ConnectionError)) \
-        and str(e) in {"no_cik", "no expiry", "no name", "budget", "sec_index", "sec_filing"} else type(e).__name__
+        and re.fullmatch(r"no_cik|no expiry( http\d{3})?|no name|budget|sec_index|sec_filing", str(e)) \
+        else type(e).__name__
     return f"{source}:{detail}"
 
 

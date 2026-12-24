@@ -55,6 +55,62 @@ def empty_v2() -> dict:
     return {k: np.nan for k in KEYS_V2}
 
 
+# Yahoo can start refusing the options endpoint in the middle of a run (seen on
+# GitHub Actions, after ~500 .info calls). yfinance does not raise then: it just
+# returns no expiries. A new session + cookie + crumb is tried, with backoff.
+BACKOFF_S = (5, 20, 60)
+_resets_failed = 0
+
+
+def reset_yahoo_session() -> None:
+    from yfinance import cache
+    from yfinance.data import YfData, new_session
+
+    try:        # otherwise the same cookie is loaded back from disk
+        cache.get_cookie_cache().store("curlCffi", None)
+    except Exception:
+        pass
+    data = YfData()
+    data._set_session(new_session())
+    data._crumb = data._cookie = None
+
+
+def _http_status(ticker: str) -> int | None:
+    """What Yahoo answers to the options request; only for the error code."""
+    from yfinance.data import YfData
+
+    try:
+        return int(YfData().get(
+            url=f"https://query2.finance.yahoo.com/v7/finance/options/{ticker}").status_code)
+    except Exception:
+        return None
+
+
+def expirations(ticker: str):
+    """
+    (yf.Ticker, expiry dates). Raises LookupError("no expiry http<status>") when
+    there are none. After len(BACKOFF_S) failed resets in a row no more are tried
+    until a request succeeds again, so a blocked run costs at most ~85 s.
+    """
+    global _resets_failed
+    import yfinance as yf
+
+    t = yf.Ticker(ticker)
+    exps = t.options
+    while not exps and _resets_failed < len(BACKOFF_S):
+        time.sleep(BACKOFF_S[_resets_failed])
+        reset_yahoo_session()
+        t = yf.Ticker(ticker)
+        exps = t.options
+        if not exps:
+            _resets_failed += 1
+    if not exps:
+        status = _http_status(ticker)
+        raise LookupError("no expiry" if status is None else f"no expiry http{status}")
+    _resets_failed = 0
+    return t, exps
+
+
 def pick_expiry_v2(expirations, today: date) -> tuple[str, int] | None:
     lo, hi = DAYS_RANGE_V2
     days = [((date.fromisoformat(e) - today).days, e) for e in expirations]
@@ -145,13 +201,11 @@ def features_v2(calls: pd.DataFrame, puts: pd.DataFrame, spot: float,
 def fetch_options_v2(ticker: str, closes: pd.Series, today: date | None = None,
                      retries: int = 2) -> dict:
     """Live yfinance. Raises on failure; the caller records the error."""
-    import yfinance as yf
-
     today = today or date.today()
     for attempt in range(retries):
         try:
-            t = yf.Ticker(ticker)
-            picked = pick_expiry_v2(t.options or [], today)
+            t, exps = expirations(ticker)
+            picked = pick_expiry_v2(exps, today)
             if picked is None:
                 raise LookupError("no expiry")
             exp, days = picked
@@ -224,13 +278,11 @@ def features_from_chain(calls: pd.DataFrame, puts: pd.DataFrame, spot: float,
 def fetch_options(ticker: str, closes: pd.Series, today: date | None = None,
                   retries: int = 2) -> dict:
     """Live yfinance. Raises on failure; the caller records the error."""
-    import yfinance as yf
-
     today = today or date.today()
     for attempt in range(retries):
         try:
-            t = yf.Ticker(ticker)
-            picked = pick_expiry(t.options or [], today)
+            t, exps = expirations(ticker)
+            picked = pick_expiry(exps, today)
             if picked is None:
                 raise LookupError("no expiry")
             exp, days = picked
