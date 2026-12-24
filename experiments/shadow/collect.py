@@ -19,6 +19,7 @@ import numpy as np
 from experiments.shadow import insider, news_relevance, news_tags, options_defs
 
 NEWS_DAYS = 7
+RETRY_SLEEP_S = 2       # one retry for a failed news or insider request (WORK_PLAN 6.4)
 
 
 def _code(source: str, e: Exception) -> str:
@@ -26,6 +27,26 @@ def _code(source: str, e: Exception) -> str:
         and re.fullmatch(r"no_cik|no expiry( http\d{3})?|no name|budget|sec_index|sec_filing", str(e)) \
         else type(e).__name__
     return f"{source}:{detail}"
+
+
+def _retry_once(fetch, deadline: float):
+    """fetch(), and once more on ConnectionError if there is time left."""
+    try:
+        return fetch()
+    except ConnectionError:
+        if time.time() + RETRY_SLEEP_S > deadline:
+            raise
+        time.sleep(RETRY_SLEEP_S)
+        return fetch()
+
+
+def _fetch_news(scanner, ticker: str) -> list:
+    with contextlib.redirect_stdout(io.StringIO()):     # its warnings print the URL
+        raw = scanner._fetch_ticker(ticker.replace("-", "."))
+    time.sleep(scanner.sleep)
+    if raw is None:
+        raise ConnectionError("fetch")
+    return raw
 
 
 def _empty_row() -> dict:
@@ -97,11 +118,7 @@ def collect(tickers: list[str], closes: dict, asof: date, cache_dir: Path,
         try:
             if time.time() > deadline:
                 raise TimeoutError("budget")
-            with contextlib.redirect_stdout(io.StringIO()):     # its warnings print the URL
-                raw = scanner._fetch_ticker(t.replace("-", "."))
-            time.sleep(scanner.sleep)
-            if raw is None:
-                raise ConnectionError("fetch")
+            raw = _retry_once(lambda: _fetch_news(scanner, t), deadline)
             items = recent_headlines(raw, datetime.now(timezone.utc).replace(tzinfo=None))
             rows[t]["shadow_news_n"] = len(items)
             rows[t].update({f"shadow_news_{k}": v for k, v in
@@ -129,7 +146,7 @@ def collect(tickers: list[str], closes: dict, asof: date, cache_dir: Path,
         try:
             if cache is None:
                 raise OSError("cache")
-            f = insider.fetch_insider(t, asof, cache, new_rows, deadline)
+            f = _retry_once(lambda: insider.fetch_insider(t, asof, cache, new_rows, deadline), deadline)
             rows[t].update({f"shadow_ins_{k}": v for k, v in f.items()})
         except Exception as e:
             errors[t].append(_code("insider", e))

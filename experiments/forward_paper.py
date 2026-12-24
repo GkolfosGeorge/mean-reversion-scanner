@@ -27,7 +27,7 @@ import pandas as pd
 
 import backtester
 from config_locked import assert_single_change, baseline_kwargs
-from experiments.shadow.scan_log import market_closed
+from experiments.shadow.scan_log import config_hash, market_closed
 
 FORWARD_DIR = Path("logs") / "forward"
 BENCHMARK = "SPY"
@@ -258,6 +258,7 @@ def update(data: pd.DataFrame, universe: list[str], prices_at: datetime,
 
     cache: dict = {}
     out = {}
+    h = config_hash()                                 # locked scorer + library version
     for name in VARIANTS:
         cfg = variant_config(name)
         path = Path(folder) / name
@@ -280,7 +281,8 @@ def update(data: pd.DataFrame, universe: list[str], prices_at: datetime,
             base = calendar["Close"].get(start)
             row["spy_value"] = (round(cfg["initial_capital"] * calendar.at[day, "Close"] / base, 2)
                                 if base else None)
-            trades += closed
+            row["config_hash"] = h
+            trades += [dict(t, config_hash=h) for t in closed]
             equity.append(row)
 
         if write:

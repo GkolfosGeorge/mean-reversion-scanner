@@ -105,6 +105,9 @@ def fetch_insider(ticker: str, asof: date, cache: pd.DataFrame, new_rows: list,
         raise ConnectionError("sec_index")
 
     known = cache[cache["ticker"] == ticker]
+    pending = [d for d in new_rows if len(d) and d["ticker"].iloc[0] == ticker]     # earlier attempt
+    if pending:
+        known = pd.concat([d for d in (known, *pending) if len(d)], ignore_index=True)
     have = set(known["accession_number"])
     fresh = []
     for f in filings:
