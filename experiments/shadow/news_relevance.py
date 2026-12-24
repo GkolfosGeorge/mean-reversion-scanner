@@ -3,8 +3,10 @@ Is a headline about THIS company? True when it names the ticker or the company.
 
   ticker   whole word, case-sensitive. One- and two-letter tickers (V, GS) only
            as $V, (V) or NYSE:V, otherwise every "A" or "IT" would match.
-  company  yfinance name without the legal suffix ("Visa Inc." -> "Visa"),
-           plus a short alias list; case-sensitive, so "price target" is not Target.
+  company  name without the legal suffix ("Visa Inc." -> "Visa"), plus a short
+           alias list; case-sensitive, so "price target" is not Target. The name
+           comes from the Wikipedia S&P 500 table (one request per run; yfinance
+           refuses .info on GitHub Actions late in a run), else from yfinance.
 
 A keyword rule, not a classifier: it misses products ("iPhone") and can accept a
 word used in its ordinary sense ("Visa rules"). Version rel_v1.
@@ -13,6 +15,9 @@ word used in its ordinary sense ("Visa rules"). Version rel_v1.
 from __future__ import annotations
 
 import re
+from io import StringIO
+
+import pandas as pd
 
 VERSION = "rel_v1"
 
@@ -30,7 +35,7 @@ ALIASES = {
 SAME_COMPANY = ({"GOOG", "GOOGL"},)
 _SUFFIX = re.compile(
     r"(?:,?\s+(?:&\s*Co\.?|and Company|Incorporated|Inc\.?|Corporation|Corp\.?|Company|Co\.?|"
-    r"Limited|Ltd\.?|plc|PLC|N\.V\.|S\.A\.|Holdings?|Group|Platforms|\(The\))|\.com)$")
+    r"Limited|Ltd\.?|plc|PLC|N\.V\.|S\.A\.|Holdings?|Group|Platforms|\(The\)|\(Class [A-C]\))|\.com)$")
 
 
 def short_name(name: str) -> str:
@@ -43,8 +48,30 @@ def short_name(name: str) -> str:
         s = cut
 
 
+_sp500: dict | None = None
+
+
+def sp500_names() -> dict:
+    """{yfinance ticker: company name}; {} if the page cannot be read."""
+    global _sp500
+    if _sp500 is None:
+        try:
+            import ticker_provider as tp
+
+            page = tp._download_with_retry(tp.SOURCES["sp500"]["url"], headers=tp.HEADERS).text
+            table = next(t for t in pd.read_html(StringIO(page))
+                         if {"Symbol", "Security"} <= set(t.columns))
+            _sp500 = {str(s).strip().replace(".", "-"): str(n).strip()
+                      for s, n in zip(table["Symbol"], table["Security"])}
+        except Exception:
+            _sp500 = {}
+    return _sp500
+
+
 def company_name(ticker: str) -> str | None:
-    """Live yfinance; None when it has no name."""
+    """None when neither source has a name."""
+    if name := sp500_names().get(ticker):
+        return name
     import yfinance as yf
 
     info = yf.Ticker(ticker).info or {}
