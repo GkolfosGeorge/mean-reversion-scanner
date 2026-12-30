@@ -455,6 +455,22 @@ def _format_ticker_block(s: dict) -> list[str]:
     ]
 
 
+def hype_block(name: str) -> list[str]:
+    """
+    A ready-made text block from the trend ("hype") scanner, written by an earlier
+    workflow step into $HYPE_DIR. Without HYPE_DIR the mail is exactly as before.
+    Τμήμα του trend scanner: αν λείπει, το mail του MR φεύγει κανονικά.
+    """
+    folder = os.environ.get("HYPE_DIR")
+    if not folder:
+        return []
+    try:
+        with open(os.path.join(folder, f"{name}.txt"), encoding="utf-8") as f:
+            return f.read().splitlines() + [""]
+    except OSError:
+        return [f"(Hype: η ενότητα '{name}' δεν είναι διαθέσιμη σήμερα.)", ""]
+
+
 def send_email(
     mega_scored:        list[dict],
     watchlist_scored:   list[dict],
@@ -489,6 +505,7 @@ def send_email(
             return []
 
     lines = [f"Daily Alert — {now_str}"] + (regime_lines or [""])
+    lines.extend(hype_block("market"))
 
     lines.append("═" * 50)
     lines.append(f"MEGA-CAP ALERTS (score >= {ALERT_SCORE_THRESHOLD}, tiers {ALERT_CAP_TIERS})")
@@ -500,6 +517,8 @@ def send_email(
     else:
         lines.append("No qualifying mega-cap opportunities today.")
         lines.append("")
+
+    lines.extend(hype_block("hype"))
 
     if WATCHLIST:
         lines.append("═" * 50)
