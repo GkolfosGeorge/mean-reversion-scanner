@@ -1,0 +1,156 @@
+{
+ "as_of": "2026-12-29",
+ "market": {
+  "direction": "UP",
+  "participation": "BROAD",
+  "D": 0.08061878665494593,
+  "volatility": 0.2259584088229338,
+  "calm": false
+ },
+ "scores": [
+  {
+   "ticker": "NUE",
+   "score": 8.91,
+   "rs": 95.8,
+   "close": 283.8500061035156,
+   "atr": 7.321266587073763,
+   "passes": true
+  },
+  {
+   "ticker": "HUM",
+   "score": 8.9,
+   "rs": 98.0,
+   "close": 445.489990234375,
+   "atr": 13.51910558492034,
+   "passes": true
+  },
+  {
+   "ticker": "ANET",
+   "score": 8.73,
+   "rs": 97.4,
+   "close": 232.72000122070312,
+   "atr": 8.487533749918423,
+   "passes": true
+  },
+  {
+   "ticker": "GEN",
+   "score": 8.73,
+   "rs": 97.8,
+   "close": 33.33000183105469,
+   "atr": 0.8694236840159035,
+   "passes": true
+  },
+  {
+   "ticker": "CRWD",
+   "score": 8.72,
+   "rs": 98.4,
+   "close": 263.1300048828125,
+   "atr": 10.81973524947583,
+   "passes": true
+  },
+  {
+   "ticker": "CDW",
+   "score": 8.68,
+   "rs": 96.6,
+   "close": 188.5,
+   "atr": 5.548791355270199,
+   "passes": true
+  },
+  {
+   "ticker": "CRL",
+   "score": 8.68,
+   "rs": 98.2,
+   "close": 361.5799865722656,
+   "atr": 9.801036597318653,
+   "passes": true
+  },
+  {
+   "ticker": "MRNA",
+   "score": 8.67,
+   "rs": 99.0,
+   "close": 251.0,
+   "atr": 18.9153527417636,
+   "passes": true
+  },
+  {
+   "ticker": "PLTR",
+   "score": 8.61,
+   "rs": 92.1,
+   "close": 208.52999877929688,
+   "atr": 6.425513551910144,
+   "passes": true
+  },
+  {
+   "ticker": "REGN",
+   "score": 8.57,
+   "rs": 96.4,
+   "close": 1048.050048828125,
+   "atr": 20.44091732690989,
+   "passes": true
+  },
+  {
+   "ticker": "TRGP",
+   "score": 8.55,
+   "rs": 92.3,
+   "close": 320.1400146484375,
+   "atr": 6.9401909272126465,
+   "passes": true
+  },
+  {
+   "ticker": "VRSN",
+   "score": 8.52,
+   "rs": 93.2,
+   "close": 349.1499938964844,
+   "atr": 6.343035354383067,
+   "passes": true
+  },
+  {
+   "ticker": "NDAQ",
+   "score": 8.47,
+   "rs": 91.5,
+   "close": 115.51000213623047,
+   "atr": 1.7619126296646117,
+   "passes": true
+  },
+  {
+   "ticker": "VLO",
+   "score": 8.47,
+   "rs": 96.8,
+   "close": 377.7099914550781,
+   "atr": 10.606755794466476,
+   "passes": true
+  },
+  {
+   "ticker": "MSI",
+   "score": 8.43,
+   "rs": 93.8,
+   "close": 573.72998046875,
+   "atr": 8.765926653098418,
+   "passes": true
+  }
+ ],
+ "paper": {
+  "start": "2026-12-30",
+  "positions": [],
+  "closed": [],
+  "bought": [],
+  "sold": [],
+  "equity": 10000.0,
+  "return": 0.0,
+  "spy_return": 0.0,
+  "queue": [
+   "NUE",
+   "HUM",
+   "ANET",
+   "GEN",
+   "CRWD",
+   "CDW",
+   "CRL",
+   "MRNA",
+   "PLTR",
+   "REGN"
+  ]
+ },
+ "review_next": false,
+ "coverage": 0.9840637450199203
+}
