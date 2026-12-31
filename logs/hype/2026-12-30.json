@@ -1,0 +1,247 @@
+{
+ "as_of": "2026-12-30",
+ "market": {
+  "direction": "DOWN",
+  "participation": "BROAD",
+  "D": 0.0793122807819101,
+  "volatility": 0.2260881875217955,
+  "calm": false
+ },
+ "scores": [
+  {
+   "ticker": "CDW",
+   "score": 8.96,
+   "rs": 97.4,
+   "close": 189.61000061035156,
+   "atr": 5.2716193373275395,
+   "passes": true
+  },
+  {
+   "ticker": "PLTR",
+   "score": 8.96,
+   "rs": 92.1,
+   "close": 212.9199981689453,
+   "atr": 6.634112477410667,
+   "passes": true
+  },
+  {
+   "ticker": "GEN",
+   "score": 8.86,
+   "rs": 97.8,
+   "close": 34.86000061035156,
+   "atr": 1.002833717065085,
+   "passes": true
+  },
+  {
+   "ticker": "CRWD",
+   "score": 8.77,
+   "rs": 98.4,
+   "close": 272.1000061035156,
+   "atr": 11.71443705345197,
+   "passes": true
+  },
+  {
+   "ticker": "ANET",
+   "score": 8.72,
+   "rs": 97.0,
+   "close": 233.24000549316406,
+   "atr": 8.190528517507426,
+   "passes": true
+  },
+  {
+   "ticker": "HUM",
+   "score": 8.64,
+   "rs": 98.0,
+   "close": 442.2300109863281,
+   "atr": 12.784559475680958,
+   "passes": true
+  },
+  {
+   "ticker": "MRNA",
+   "score": 8.62,
+   "rs": 99.0,
+   "close": 259.8800048828125,
+   "atr": 18.342638391820117,
+   "passes": true
+  },
+  {
+   "ticker": "BIIB",
+   "score": 8.61,
+   "rs": 97.6,
+   "close": 304.3800048828125,
+   "atr": 7.132118069246824,
+   "passes": true
+  },
+  {
+   "ticker": "NUE",
+   "score": 8.61,
+   "rs": 95.4,
+   "close": 278.1499938964844,
+   "atr": 7.33976323614104,
+   "passes": true
+  },
+  {
+   "ticker": "NDAQ",
+   "score": 8.6,
+   "rs": 91.5,
+   "close": 115.62000274658203,
+   "atr": 1.7176576530780463,
+   "passes": true
+  },
+  {
+   "ticker": "CRL",
+   "score": 8.56,
+   "rs": 98.2,
+   "close": 360.5299987792969,
+   "atr": 9.43956456272825,
+   "passes": true
+  },
+  {
+   "ticker": "REGN",
+   "score": 8.56,
+   "rs": 95.8,
+   "close": 1038.25,
+   "atr": 20.30480087603024,
+   "passes": true
+  },
+  {
+   "ticker": "PANW",
+   "score": 8.53,
+   "rs": 98.8,
+   "close": 522.9199829101562,
+   "atr": 19.962389946522133,
+   "passes": true
+  },
+  {
+   "ticker": "DRI",
+   "score": 8.47,
+   "rs": 91.7,
+   "close": 248.3000030517578,
+   "atr": 5.318692112161243,
+   "passes": true
+  },
+  {
+   "ticker": "MSI",
+   "score": 8.47,
+   "rs": 94.2,
+   "close": 573.6500244140625,
+   "atr": 8.302474974351975,
+   "passes": true
+  }
+ ],
+ "paper": {
+  "start": "2026-12-30",
+  "positions": [
+   {
+    "ticker": "ANET",
+    "entry": "2026-12-30",
+    "entry_price": 233.55672244262695,
+    "close": 233.24000549316406,
+    "stop": 208.09412119287168,
+    "pnl_pct": -0.23547040273744768,
+    "below_sma": false
+   },
+   {
+    "ticker": "CDW",
+    "entry": "2026-12-30",
+    "entry_price": 189.00445866394043,
+    "close": 189.61000061035156,
+    "stop": 172.35808459813114,
+    "pnl_pct": 0.22006462108934421,
+    "below_sma": false
+   },
+   {
+    "ticker": "CRL",
+    "entry": "2026-12-30",
+    "entry_price": 363.0714596557617,
+    "close": 360.5299987792969,
+    "stop": 333.66834986380576,
+    "pnl_pct": -0.7992891751931075,
+    "below_sma": false
+   },
+   {
+    "ticker": "CRWD",
+    "entry": "2026-12-30",
+    "entry_price": 271.57572244262695,
+    "close": 272.1000061035156,
+    "stop": 239.11651669419945,
+    "pnl_pct": 0.09285942517871515,
+    "below_sma": false
+   },
+   {
+    "ticker": "GEN",
+    "entry": "2026-12-30",
+    "entry_price": 33.916951526641846,
+    "close": 34.86000061035156,
+    "stop": 31.308680474594134,
+    "pnl_pct": 2.677684880924458,
+    "below_sma": false
+   },
+   {
+    "ticker": "HUM",
+    "entry": "2026-12-30",
+    "entry_price": 445.22249999999997,
+    "close": 442.2300109863281,
+    "stop": 404.66518324523895,
+    "pnl_pct": -0.7714612412126898,
+    "below_sma": false
+   },
+   {
+    "ticker": "MRNA",
+    "entry": "2026-12-30",
+    "entry_price": 252.41613828277588,
+    "close": 259.8800048828125,
+    "stop": 195.67008005748508,
+    "pnl_pct": 2.854011888528052,
+    "below_sma": false
+   },
+   {
+    "ticker": "NUE",
+    "entry": "2026-12-30",
+    "entry_price": 283.84186221313473,
+    "close": 278.1499938964844,
+    "stop": 261.87806245191337,
+    "pnl_pct": -2.1032902842442636,
+    "below_sma": false
+   },
+   {
+    "ticker": "PLTR",
+    "entry": "2026-12-30",
+    "entry_price": 210.19504133605955,
+    "close": 212.9199981689453,
+    "stop": 190.91850068032912,
+    "pnl_pct": 1.195098047389509,
+    "below_sma": false
+   },
+   {
+    "ticker": "REGN",
+    "entry": "2026-12-30",
+    "entry_price": 1044.8322136230468,
+    "close": 1038.25,
+    "stop": 983.5094616423171,
+    "pnl_pct": -0.7293480736607516,
+    "below_sma": false
+   }
+  ],
+  "closed": [],
+  "bought": [
+   "ANET",
+   "CDW",
+   "CRL",
+   "CRWD",
+   "GEN",
+   "HUM",
+   "MRNA",
+   "NUE",
+   "PLTR",
+   "REGN"
+  ],
+  "sold": [],
+  "equity": 10024.008596860618,
+  "return": 0.0024008596860618514,
+  "spy_return": -0.009045640869538074,
+  "queue": []
+ },
+ "review_next": false,
+ "coverage": 0.9840637450199203
+}
